@@ -350,7 +350,7 @@ export async function syncOpenFdaFoodRecalls(
 ): Promise<number> {
   const endpoints = [
     'https://api.fda.gov/food/enforcement.json?search=product_description:(turmeric+OR+cinnamon+OR+chili+OR+chilli+OR+pepper+OR+cumin+OR+spice)+AND+reason_for_recall:(lead+OR+salmonella+OR+dye+OR+aflatoxin+OR+undeclared)&sort=report_date:desc&limit=10',
-    'https://api.fda.gov/food/enforcement.json?search=product_description:(mustard+OR+sesame+OR+groundnut+OR+coconut+OR+oil)+AND+reason_for_recall:(salmonella+OR+lead+OR+aflatoxin+OR+undeclared+OR+adulterated)&sort=report_date:desc&limit=10',
+    'https://api.fda.gov/food/enforcement.json?search=product_description:(mustard+OR+sesame+OR+groundnut+OR+coconut+OR+oil)+AND+reason_for_recall:(erucic+OR+salmonella+OR+lead+OR+aflatoxin+OR+undeclared+OR+adulterated)&sort=report_date:desc&limit=10',
   ];
 
   const collected = new Map<string, ExternalRecallRecord>();
@@ -392,9 +392,9 @@ export async function syncOpenFdaFoodRecalls(
             ? String(item.distribution_pattern).slice(0, 120)
             : undefined,
           category: mappedCat,
-          sourceUrl: `https://api.fda.gov/food/enforcement.json?search=recall_number:${encodeURIComponent(
+          sourceUrl: `https://api.fda.gov/food/enforcement.json?search=recall_number.exact:%22${encodeURIComponent(
             recallNumber
-          )}`,
+          )}%22`,
         });
       }
     } catch (err) {

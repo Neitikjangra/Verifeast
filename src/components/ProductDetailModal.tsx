@@ -74,13 +74,13 @@ export function ProductDetailModal({
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <p className="text-xs font-medium text-[#5C645E]">
-                    Batch QR Certificate
+                    QR Verification Record
                   </p>
                   <p className="font-mono text-sm font-semibold text-[#153B2E] mt-1 tabular-nums">
                     {sku.reportId}
                   </p>
                   <p className="text-xs text-[#5C645E] mt-1">
-                    {sku.nablLabName} · {sku.nablCertNo}
+                    {sku.nablLabName} · EAN {sku.barcode}
                   </p>
                 </div>
                 <BatchQrCode
@@ -251,11 +251,11 @@ export function ProductDetailModal({
                     aria-hidden="true"
                   />
                   <h3 className="text-sm font-semibold text-[#181E1B]">
-                    Independent NABL Lab Parameters
+                    Verification &amp; Statutory Benchmarks
                   </h3>
                 </div>
                 <span className="font-mono text-xs text-[#5C645E] tabular-nums">
-                  {sku.labParameters.length} tests passed
+                  {sku.labParameters.length} checks passed
                 </span>
               </div>
 

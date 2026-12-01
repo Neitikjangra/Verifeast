@@ -295,7 +295,7 @@ export function PantryPassportSection({
                 inputMode="numeric"
                 value={barcodeInput}
                 onChange={(e) => setBarcodeInput(e.target.value)}
-                placeholder="e.g. 8901491101837 or 8906041229018"
+                placeholder="e.g. 8901042958347 or 8904288611953"
                 className="flex-1 px-3 py-2 font-mono text-sm bg-[#F7F5EF] border border-[#DFDAD0] rounded-lg text-[#181E1B] tabular-nums focus:outline-2 focus:outline-[#153B2E]"
               />
               <button
@@ -418,7 +418,7 @@ export function PantryPassportSection({
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="e.g. Garam Bazaar, VF-SP-2611K, Amul Butter"
+                  placeholder="e.g. MTR, Tata Simply Better, Tops GOLD, Wise Wife"
                   className="w-full pl-9 pr-3 py-2 text-sm bg-[#FAF8F4] border border-[#E2DDD3] rounded-lg text-[#171D1A] focus:outline-2 focus:outline-[#112E24]"
                 />
               </div>
@@ -533,7 +533,7 @@ export function PantryPassportSection({
               </h2>
               <p className="text-sm text-[#5C645E] leading-relaxed">
                 Enter any barcode (including real Indian retail EAN-13 barcodes
-                such as <span className="font-mono">8901491101837</span>),
+                such as <span className="font-mono">8901042958347</span>),
                 upload a jar photo, or pick one of the test lookups on the left.
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-[#DFDAD0] text-xs">

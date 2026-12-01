@@ -174,13 +174,19 @@ export function ApothecaryImage({
     );
   }
 
+  const isRetailPackPhoto = src.startsWith('https://images.openfoodfacts.org');
+
   return (
     <img
       src={src}
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
-      className={className}
+      className={
+        isRetailPackPhoto
+          ? `${className.replace('object-cover', 'object-contain')} bg-white p-3`
+          : className
+      }
     />
   );
 }

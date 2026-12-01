@@ -407,7 +407,7 @@ function buildPassportResult(
     summaryFinding = matchedLabReport.summaryFinding;
   } else if (matchedSku) {
     verdict = 'Verified Pass';
-    summaryFinding = `Verified batch ${matchedSku.activeBatchId} cleared by ${matchedSku.nablLabName} (${matchedSku.nablCertNo}).`;
+    summaryFinding = `Verified retail record (${matchedSku.nablLabName} · ${matchedSku.nablCertNo}) with zero active openFDA enforcement recalls.`;
   } else if (externalRecalls && externalRecalls.length > 0) {
     verdict = 'Caution';
     summaryFinding = `Regulatory alert matched (${externalRecalls[0].recallNumber} · ${externalRecalls[0].recallingFirm}): ${externalRecalls[0].reasonForRecall}`;
@@ -1000,7 +1000,7 @@ async function startServer() {
             packingDate: skuMatch.packingDate,
             bestBeforeDate: skuMatch.bestBeforeDate,
             netWeight: skuMatch.weight,
-            confidenceNote: 'Verified directly via Verifeast SQLite NABL registry.',
+            confidenceNote: `Verified via ${skuMatch.nablLabName} & Verifeast SQLite registry.`,
           };
         } else if (repMatch) {
           extracted = {
@@ -1013,7 +1013,7 @@ async function startServer() {
             packingDate: repMatch.testedDate,
             bestBeforeDate: 'Check jar stamp',
             netWeight: 'Retail pack',
-            confidenceNote: `Matched NABL lab report ${repMatch.reportId}.`,
+            confidenceNote: `Matched verification record ${repMatch.reportId} (${repMatch.nablLab}).`,
           };
         } else if (recMatch) {
           extracted = {
@@ -1023,10 +1023,10 @@ async function startServer() {
             category: recMatch.category,
             batchId: recMatch.batchId,
             fssaiLicense: 'See pack',
-            packingDate: 'Affected batch',
+            packingDate: recMatch.issuedDate,
             bestBeforeDate: 'Do not consume',
             netWeight: 'Retail pack',
-            confidenceNote: `Matched active recall ${recMatch.recallId}.`,
+            confidenceNote: `Matched active enforcement recall ${recMatch.recallId}.`,
           };
         } else {
           const extMatch = findExternalCatalogMatch(db, {

@@ -81,7 +81,7 @@ export function LabReportModal({
               </span>
             </div>
             <div>
-              <span className="text-[#5C645E] block">NABL Laboratory</span>
+              <span className="text-[#5C645E] block">Issuing Authority / Lab</span>
               <span className="font-medium text-[#181E1B]">
                 {report.nablLab} ({report.nablCertNo})
               </span>
@@ -106,7 +106,7 @@ export function LabReportModal({
           <div className="bg-white border border-[#DFDAD0] rounded-lg overflow-hidden">
             <div className="px-4 py-3 border-b border-[#DFDAD0] bg-[#EFECE6]/50 flex items-center justify-between text-xs">
               <span className="font-semibold text-[#181E1B]">
-                Analytical Test Measurements (ISO/IEC 17025)
+                Analytical &amp; Regulatory Verification Metrics
               </span>
               <span className="font-mono text-[#5C645E] tabular-nums">
                 FSSAI {report.fssaiLicense}

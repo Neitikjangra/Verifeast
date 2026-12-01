@@ -146,7 +146,7 @@ export function VerifeastIndexSection({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-[#E2DDD3] pb-6">
         <div className="space-y-2">
           <p className="text-xs font-medium text-[#112E24]">
-            Independent NABL Testing Ledger · Blind Retail Procurement
+            Live Verification Ledger · Open Food Facts, openFDA &amp; NABL Submissions
           </p>
           <h1 className="font-display text-3xl sm:text-5xl font-semibold text-[#2B151B] text-balance">
             {mode === 'index' ? (
@@ -161,8 +161,8 @@ export function VerifeastIndexSection({
           </h1>
           <p className="text-sm text-[#5A625D] max-w-2xl">
             {mode === 'index'
-              ? 'Brands purchased anonymously off retail shelves and tested side by side at ISO/IEC 17025 NABL laboratories. Zero paid placements.'
-              : 'Batches that failed independent NABL adulteration, heavy metal, or synthetic dye tests—published with specific chemical adulterants, lab report certificates, and legal disclosures.'}
+              ? 'Real retail products cross-checked across Open Food Facts, Hugging Face PackSense-India, openFDA enforcement actions, and operator-published NABL reports.'
+              : 'Documented openFDA food enforcement recalls and failed safety checks—published with specific chemical/heavy-metal contaminants, UPC/lot codes, and legal disclosures.'}
           </p>
         </div>
 
@@ -483,7 +483,7 @@ export function VerifeastIndexSection({
                         className="inline-flex items-center gap-1 font-semibold text-[#153B2E] hover:underline cursor-pointer"
                       >
                         <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>View NABL Report {item.reportId} →</span>
+                        <span>View Record {item.reportId} →</span>
                       </button>
                     </div>
 

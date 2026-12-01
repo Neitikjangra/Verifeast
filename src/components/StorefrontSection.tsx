@@ -57,9 +57,9 @@ export function StorefrontSection({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-end">
           <div className="lg:col-span-7 space-y-5">
             <h1 className="font-display text-4xl sm:text-6xl font-semibold tracking-tight leading-[1.03] text-[#2B151B] text-balance">
-              Single-Origin Staples{' '}
+              Real Indian Staples{' '}
               <span className="block text-[#2B151B]/45 font-normal italic">
-                NABL Batch Verified
+                Verified By Data &amp; Lot
               </span>
             </h1>
             <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -75,7 +75,7 @@ export function StorefrontSection({
                 href="#verified-catalog"
                 className="inline-flex items-center gap-2 px-6 py-3 text-xs sm:text-sm font-semibold text-[#2B151B] bg-[#FAF8F4] border border-[#E2DDD3] hover:border-[#112E24] rounded-full transition-colors whitespace-nowrap"
               >
-                Explore {skus.length} Verified Batches
+                Explore {skus.length} Verified SKUs
               </a>
             </div>
           </div>
@@ -91,9 +91,9 @@ export function StorefrontSection({
             <div className="space-y-1 max-w-xs">
               <p className="text-xs text-[#5A625D] leading-relaxed">
                 About 1 in 5 Indian retail food samples failed safety checks in
-                2025–26. Verifeast independently screens every batch at NABL
-                laboratories and stocks only lots that clear zero-adulterant
-                limits.
+                2025–26. Verifeast cross-checks real retail EANs against Open
+                Food Facts, Hugging Face, Kaggle, openFDA recalls, and NABL lab
+                COAs.
               </p>
             </div>
           </div>
@@ -103,9 +103,9 @@ export function StorefrontSection({
         <div className="relative rounded-2xl overflow-hidden border border-[#E2DDD3] bg-[#112E24] min-h-[400px] sm:min-h-[500px]">
           <ApothecaryImage
             src={HERO_IMAGE}
-            alt="Pampore Mongra saffron apothecary jar with crimson stigmas on travertine stone"
+            alt="Culinary spices and apothecary pantry showcase on travertine stone"
             category="Spices"
-            title="ISO 3632 Lab Verified"
+            title="Verified Retail & Lab Proof"
             className="w-full h-[400px] sm:h-[500px] object-cover"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#171D1A]/85 via-[#171D1A]/20 to-transparent" />
@@ -116,7 +116,7 @@ export function StorefrontSection({
                 href="#verified-catalog"
                 className="inline-flex items-center gap-1.5 hover:underline whitespace-nowrap"
               >
-                <span>Verified Batch Store</span>
+                <span>Verified Retail Store</span>
                 <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
               </a>
               <button
@@ -139,18 +139,18 @@ export function StorefrontSection({
 
             {featuredHeroSku && (
               <div className="bg-[#171D1A]/85 backdrop-blur-md border border-white/15 rounded-xl p-4 flex items-center gap-4 max-w-sm text-[#FAF8F4]">
-                <img
+                <ApothecaryImage
                   src={featuredHeroSku.imageUrl}
                   alt={featuredHeroSku.shortTitle}
+                  category={featuredHeroSku.category}
                   className="w-14 h-14 rounded-lg object-cover shrink-0 border border-white/15"
                 />
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-semibold truncate">
                     {featuredHeroSku.shortTitle}
                   </p>
-                  <p className="font-mono text-[11px] text-[#F5F2EB]/75 tabular-nums">
-                    Batch {featuredHeroSku.activeBatchId} · Packed{' '}
-                    {featuredHeroSku.packingDate}
+                  <p className="font-mono text-[11px] text-[#F5F2EB]/75 tabular-nums truncate">
+                    EAN {featuredHeroSku.barcode} · {featuredHeroSku.weight}
                   </p>
                   <p className="font-mono text-xs font-semibold text-[#B87333] mt-0.5 tabular-nums">
                     ₹{featuredHeroSku.priceInr.toLocaleString('en-IN')}
@@ -345,13 +345,14 @@ export function StorefrontSection({
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-[#E2DDD3] pb-6">
           <div className="space-y-2">
             <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[#2B151B] text-balance">
-              Shop Lab-Cleared{' '}
-              <span className="italic font-normal text-[#112E24]">Batches</span>
+              Shop Verified{' '}
+              <span className="italic font-normal text-[#112E24]">Retail SKUs</span>
             </h2>
             <p className="text-sm text-[#5A625D] max-w-2xl">
-              {skus.length} single-origin pantry essentials across whole &amp;
-              milled spices, wood-pressed oils, unbleached jaggery, and sprouted
-              millet—each locked to an active NABL lab report.
+              {skus.length} real Indian pantry products indexed across Hugging
+              Face PackSense-India and Open Food Facts—screened against openFDA
+              recalls and FSSAI standards across spices, cold-pressed oils,
+              jaggery, and millet flour.
             </p>
           </div>
 
@@ -468,10 +469,10 @@ export function StorefrontSection({
                               : 'text-[#5A625D]'
                           }`}
                         >
-                          Active Batch
+                          EAN Barcode
                         </span>
                         <span className="font-mono font-medium tabular-nums">
-                          {sku.activeBatchId}
+                          {sku.barcode}
                         </span>
                       </div>
                       <div>
@@ -482,10 +483,10 @@ export function StorefrontSection({
                               : 'text-[#5A625D]'
                           }`}
                         >
-                          Packed / Best Before
+                          Lot / Shelf Life
                         </span>
                         <span className="font-mono tabular-nums">
-                          {sku.packingDate} / {sku.bestBeforeDate}
+                          {sku.packingDate} · {sku.bestBeforeDate}
                         </span>
                       </div>
                     </div>
@@ -525,7 +526,7 @@ export function StorefrontSection({
                           : 'bg-[#FAF8F4] border-[#E2DDD3] text-[#112E24] hover:border-[#112E24]'
                       }`}
                     >
-                      Lab Proof
+                      Verify Dossier
                     </button>
                     <button
                       type="button"
@@ -650,22 +651,23 @@ export function StorefrontSection({
             <div className="space-y-2">
               <span className="font-mono text-[#B87333] font-semibold">01</span>
               <h3 className="text-sm font-semibold text-[#2B151B]">
-                Blind Shelf &amp; Mill Sampling
+                Live Retail Catalogue Indexing
               </h3>
               <p className="text-[#5A625D]">
-                Every retail benchmark is bought anonymously at full MRP, while
-                partner producer harvests are sealed per batch before dispatch.
+                Every storefront SKU maps to a verified GS1 India EAN-13 barcode
+                synced from Hugging Face PackSense-India, Kaggle grocery records,
+                and Open Food Facts.
               </p>
             </div>
             <div className="space-y-2">
               <span className="font-mono text-[#B87333] font-semibold">02</span>
               <h3 className="text-sm font-semibold text-[#2B151B]">
-                ISO/IEC 17025 NABL Assay
+                openFDA &amp; FSSAI Surveillance
               </h3>
               <p className="text-[#5A625D]">
-                Vimta Labs, Eurofins, SGS, TÜV SÜD, and Robust Materials test
-                each lot against FSSAI limits and stricter Verifeast purity
-                thresholds.
+                Each SKU and scanned pantry jar is cross-checked against live
+                openFDA food enforcement recalls, FSSAI regulations, and operator
+                NABL lab reports.
               </p>
             </div>
             <div className="space-y-2">
@@ -674,9 +676,9 @@ export function StorefrontSection({
                 Public Registry &amp; Right-of-Reply
               </h3>
               <p className="text-[#5A625D]">
-                Cleared lots receive a live QR certificate; failed lots go to
-                the Public Fail Wall with exact chemical findings and re-test
-                arbitration rights.
+                Clean records carry scannable QR provenance; official recalls and
+                failed batches appear on the Public Fail Wall with source
+                enforcement citations.
               </p>
             </div>
           </div>

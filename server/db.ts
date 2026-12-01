@@ -299,7 +299,7 @@ function ensureColumn(
 }
 
 function syncRegistryAndScrubDemoRows(db: DatabaseSync) {
-  // Remove any legacy demo household records and disallowed ghee/honey SKUs
+  // Remove any legacy demo household records, disallowed ghee/honey SKUs, and legacy static demo entries
   db.exec(`
     DELETE FROM users WHERE user_id = 'usr-blr-primary';
     DELETE FROM sessions WHERE user_id = 'usr-blr-primary';
@@ -308,10 +308,10 @@ function syncRegistryAndScrubDemoRows(db: DatabaseSync) {
     DELETE FROM pantry_items WHERE user_id = 'usr-blr-primary';
     DELETE FROM orders WHERE user_id = 'usr-blr-primary';
     DELETE FROM transactions WHERE user_id = 'usr-blr-primary';
-    DELETE FROM verified_skus WHERE category IN ('A2 Ghee', 'Raw Honey');
-    DELETE FROM lab_reports WHERE category IN ('A2 Ghee', 'Raw Honey');
-    DELETE FROM fail_wall WHERE category IN ('A2 Ghee', 'Raw Honey');
-    DELETE FROM recalls WHERE category IN ('A2 Ghee', 'Raw Honey');
+    DELETE FROM verified_skus WHERE category IN ('A2 Ghee', 'Raw Honey') OR id LIKE 'vf-spice-%' OR id LIKE 'vf-oil-%' OR id LIKE 'vf-pantry-%';
+    DELETE FROM lab_reports WHERE category IN ('A2 Ghee', 'Raw Honey') OR report_id LIKE 'SGS-%' OR report_id LIKE 'VMT-%' OR report_id LIKE 'RMT-%' OR report_id LIKE 'EAB-%' OR report_id LIKE 'TUV-%';
+    DELETE FROM fail_wall WHERE category IN ('A2 Ghee', 'Raw Honey') OR id IN ('fw-01', 'fw-02', 'fw-03', 'fw-04', 'fw-05', 'fw-06');
+    DELETE FROM recalls WHERE category IN ('A2 Ghee', 'Raw Honey') OR recall_id IN ('REC-2026-044', 'REC-2026-041');
   `);
 
   const upsertSku = db.prepare(`
