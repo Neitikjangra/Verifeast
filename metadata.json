@@ -1,0 +1,6 @@
+{
+  "name": "Verifeast",
+  "description": "India's neutral food safety referee. Scan any kitchen jar for independent NABL lab proof, compare brands in the Verifeast Index, and shop batch-verified Bengaluru staples.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
