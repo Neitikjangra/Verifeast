@@ -265,7 +265,7 @@ export function PantryPassportSection({
     <section className="max-w-[1200px] mx-auto px-4 sm:px-6 py-10 space-y-10">
       <div className="border-b border-[#E2DDD3] pb-6 space-y-2">
         <p className="text-xs font-medium text-[#112E24] tabular-nums">
-          Hugging Face + Kaggle India Catalog ({totalIndexed.toLocaleString('en-IN')} live SKUs) · Open Food Facts · openFDA · FSSAI Grounding
+          Verified Indian Retail Registry ({totalIndexed.toLocaleString('en-IN')} live SKUs) · Open Food Facts · openFDA · FSSAI Grounding
         </p>
         <h1 className="font-display text-3xl sm:text-5xl font-semibold text-[#2B151B] text-balance">
           Pantry{' '}
@@ -273,8 +273,8 @@ export function PantryPassportSection({
         </h1>
         <p className="text-sm sm:text-base text-[#5C645E] max-w-2xl">
           Enter any product barcode, upload a jar photo, or search real Indian
-          products synced from Hugging Face &amp; Kaggle to check lab reports,
-          openFDA &amp; FSSAI recalls, live ingredients, and verified alternatives.
+          retail products to check lab reports, openFDA &amp; FSSAI recalls, live
+          ingredients, and verified alternatives.
         </p>
       </div>
 
@@ -746,12 +746,12 @@ export function PantryPassportSection({
                   </div>
                 )}
 
-                {/* Hugging Face / Kaggle External Dataset Match */}
+                {/* Verified Retail Catalog Match */}
                 {result.externalCatalogMatch && (
                   <div className="p-4 rounded-xl bg-[#FAF8F4] border border-[#E2DDD3] space-y-2 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-semibold text-[#2B151B]">
-                        External Dataset Match ({result.externalCatalogMatch.source})
+                        Verified Retail Catalog Match
                       </span>
                       {result.externalCatalogMatch.sourceUrl && (
                         <a

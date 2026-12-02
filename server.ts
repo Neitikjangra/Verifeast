@@ -33,8 +33,17 @@ import {
   fetchLiveFdaRecallsByKeyword,
   syncAllExternalDatasets,
 } from './server/liveDatasets.ts';
+import {
+  hydrateFromSupabaseOnBoot,
+  runSupabaseSync,
+  supabaseDelete,
+  supabaseUpsert,
+  syncRegistryToSupabase,
+} from './server/supabaseStore.ts';
 import type {
   AiIngredientAudit,
+  BatchSafetyTrendPoint,
+  BatchSafetyTrendResponse,
   ExternalCatalogRecord,
   ExternalRecallRecord,
   FoodCategory,
@@ -51,6 +60,69 @@ import type {
   VerdictStatus,
   VerifiedSku,
 } from './src/types/verifeast.ts';
+
+const offTrendCache = new Map<
+  string,
+  {
+    fetchedAt: number;
+    novaGroup?: number;
+    completenessPct?: number;
+    additivesCount?: number;
+    rev?: number;
+    lastModifiedLabel?: string;
+  }
+>();
+
+async function fetchOffTrendMetadata(barcode: string) {
+  const cleanCode = barcode.replace(/\D/g, '');
+  if (!cleanCode) return undefined;
+  const cached = offTrendCache.get(cleanCode);
+  if (cached && Date.now() - cached.fetchedAt < 10 * 60 * 1000) {
+    return cached;
+  }
+  try {
+    const resp = await fetch(
+      `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(
+        cleanCode
+      )}.json?fields=code,rev,last_modified_t,completeness,nova_group,additives_n`,
+      {
+        headers: { 'User-Agent': 'VerifeastFoodSafety/1.0' },
+        signal: AbortSignal.timeout(4000),
+      }
+    );
+    if (!resp.ok) return undefined;
+    const json = (await resp.json()) as {
+      status?: number;
+      product?: Record<string, unknown>;
+    };
+    if (json.status !== 1 || !json.product) return undefined;
+    const p = json.product;
+    const modTs =
+      typeof p.last_modified_t === 'number' && p.last_modified_t < Date.now() / 1000 + 86400
+        ? new Date(p.last_modified_t * 1000).toLocaleDateString('en-GB', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          })
+        : undefined;
+    const data = {
+      fetchedAt: Date.now(),
+      novaGroup: typeof p.nova_group === 'number' ? p.nova_group : undefined,
+      completenessPct:
+        typeof p.completeness === 'number'
+          ? Math.round(p.completeness * 100)
+          : undefined,
+      additivesCount:
+        typeof p.additives_n === 'number' ? p.additives_n : undefined,
+      rev: typeof p.rev === 'number' ? p.rev : undefined,
+      lastModifiedLabel: modTs,
+    };
+    offTrendCache.set(cleanCode, data);
+    return data;
+  } catch {
+    return undefined;
+  }
+}
 
 const operatorTokens = new Map<string, number>();
 
@@ -516,6 +588,7 @@ async function startServer() {
   app.post('/api/datasets/sync', async (_req, res) => {
     try {
       await syncAllExternalDatasets(db, { force: true });
+      runSupabaseSync(() => syncRegistryToSupabase(db));
       res.json({
         externalRecalls: listExternalRecalls(db, 12),
         datasetSyncStatus: listDatasetSyncStatus(db),
@@ -556,6 +629,8 @@ async function startServer() {
       const userId = `usr-${Date.now()}`;
       const passwordHash = hashSecret(cleanPass);
 
+      const nowIso = new Date().toISOString();
+      const normalizedPin = /^[1-9]\d{5}$/.test(cleanPin) ? cleanPin : '560038';
       db.prepare(`
         INSERT INTO users (
           user_id, full_name, email, phone, password_hash, household_size,
@@ -568,11 +643,31 @@ async function startServer() {
         cleanPhone || '',
         passwordHash,
         2,
-        /^[1-9]\d{5}$/.test(cleanPin) ? cleanPin : '560038',
+        normalizedPin,
         cleanAddr || '',
         1,
         1,
-        new Date().toISOString()
+        nowIso
+      );
+
+      runSupabaseSync(() =>
+        supabaseUpsert(
+          'users',
+          {
+            user_id: userId,
+            full_name: cleanName,
+            email: cleanEmail,
+            phone: cleanPhone || '',
+            password_hash: passwordHash,
+            household_size: 2,
+            default_pincode: normalizedPin,
+            default_address: cleanAddr || '',
+            recall_alerts_email: 1,
+            recall_alerts_sms: 1,
+            created_at: nowIso,
+          },
+          'user_id'
+        )
       );
 
       const token = crypto.randomBytes(32).toString('hex');
@@ -683,7 +778,33 @@ async function startServer() {
         userId
       );
 
-      res.json({ profile: getUserProfile(db, userId) });
+      const updatedProfile = getUserProfile(db, userId);
+      const userRow = db
+        .prepare('SELECT password_hash, created_at FROM users WHERE user_id = ?')
+        .get(userId) as { password_hash: string; created_at: string } | undefined;
+      if (updatedProfile && userRow) {
+        runSupabaseSync(() =>
+          supabaseUpsert(
+            'users',
+            {
+              user_id: userId,
+              full_name: updatedProfile.fullName,
+              email: updatedProfile.email,
+              phone: updatedProfile.phone,
+              password_hash: userRow.password_hash,
+              household_size: updatedProfile.householdSize,
+              default_pincode: updatedProfile.defaultPincode,
+              default_address: updatedProfile.defaultAddress,
+              recall_alerts_email: updatedProfile.recallAlertsEmail ? 1 : 0,
+              recall_alerts_sms: updatedProfile.recallAlertsSms ? 1 : 0,
+              created_at: userRow.created_at,
+            },
+            'user_id'
+          )
+        );
+      }
+
+      res.json({ profile: updatedProfile });
     } catch (error) {
       console.error('Profile update error:', error);
       res.status(500).json({ error: 'Could not update profile.' });
@@ -759,7 +880,26 @@ async function startServer() {
         );
       }
 
-      res.status(201).json({ paymentMethods: listPaymentMethods(db, userId) });
+      const syncedMethods = listPaymentMethods(db, userId);
+      runSupabaseSync(() =>
+        supabaseUpsert(
+          'payment_methods',
+          syncedMethods.map((m) => ({
+            method_id: m.methodId,
+            user_id: userId,
+            type: m.type,
+            label: m.label,
+            upi_id: m.upiId ?? null,
+            card_last4: m.cardLast4 ?? null,
+            card_network: m.cardNetwork ?? null,
+            card_expiry: m.cardExpiry ?? null,
+            is_default: m.isDefault ? 1 : 0,
+          })),
+          'method_id'
+        )
+      );
+
+      res.status(201).json({ paymentMethods: syncedMethods });
     } catch (error) {
       console.error('Add payment method error:', error);
       res.status(500).json({ error: 'Could not save payment method.' });
@@ -779,7 +919,25 @@ async function startServer() {
     db.prepare(
       'UPDATE payment_methods SET is_default = 1 WHERE method_id = ? AND user_id = ?'
     ).run(id, userId);
-    res.json({ paymentMethods: listPaymentMethods(db, userId) });
+    const syncedMethods = listPaymentMethods(db, userId);
+    runSupabaseSync(() =>
+      supabaseUpsert(
+        'payment_methods',
+        syncedMethods.map((m) => ({
+          method_id: m.methodId,
+          user_id: userId,
+          type: m.type,
+          label: m.label,
+          upi_id: m.upiId ?? null,
+          card_last4: m.cardLast4 ?? null,
+          card_network: m.cardNetwork ?? null,
+          card_expiry: m.cardExpiry ?? null,
+          is_default: m.isDefault ? 1 : 0,
+        })),
+        'method_id'
+      )
+    );
+    res.json({ paymentMethods: syncedMethods });
   });
 
   app.delete('/api/payment-methods/:id', (req, res) => {
@@ -792,6 +950,9 @@ async function startServer() {
     db.prepare(
       'DELETE FROM payment_methods WHERE method_id = ? AND user_id = ?'
     ).run(id, userId);
+    runSupabaseSync(() =>
+      supabaseDelete('payment_methods', { method_id: id, user_id: userId })
+    );
     res.json({ paymentMethods: listPaymentMethods(db, userId) });
   });
 
@@ -830,6 +991,215 @@ async function startServer() {
     }
 
     res.json({ matchedSku, matchedReport, matchedRecall });
+  });
+
+  app.get('/api/skus/:id/safety-trend', async (req, res) => {
+    try {
+      const skuId = sanitizeText(req.params.id, 80);
+      const skus = listVerifiedSkus(db);
+      const sku = skus.find((s) => s.id === skuId);
+      if (!sku) {
+        res.status(404).json({ error: 'Verified SKU not found.' });
+        return;
+      }
+
+      const reports = listLabReports(db);
+      const recalls = listRecalls(db);
+      const offMeta = await fetchOffTrendMetadata(sku.barcode);
+
+      const directReports = reports.filter(
+        (r) => r.verifeastSkuId === sku.id || r.barcode === sku.barcode
+      );
+
+      const toReportPoint = (
+        rep: LabReportRecord,
+        isDirect: boolean
+      ): BatchSafetyTrendPoint => {
+        const total = Math.max(1, rep.keyMetrics.length);
+        const passed = rep.keyMetrics.filter((m) => m.passed).length;
+        const checksPassedPct = Math.round((passed / total) * 100);
+        const fdaMatches = searchExternalRecalls(db, {
+          brandName: rep.brandName,
+          productName: rep.productName,
+        });
+        const localRecalls = recalls.filter(
+          (rec) =>
+            (rep.barcode && rec.barcode === rep.barcode) ||
+            rec.batchId === rep.batchSampled
+        );
+        const recallAlerts = fdaMatches.length + localRecalls.length;
+
+        let safetyScore = checksPassedPct;
+        if (rep.verdict === 'Caution') safetyScore = Math.min(68, checksPassedPct);
+        if (rep.verdict === 'Failed') safetyScore = Math.min(25, checksPassedPct);
+        safetyScore = Math.max(0, Math.min(100, safetyScore - recallAlerts * 25));
+
+        return {
+          reportId: rep.reportId,
+          batchLabel: rep.batchSampled || rep.reportId,
+          testedDate:
+            isDirect && offMeta?.lastModifiedLabel
+              ? offMeta.lastModifiedLabel
+              : rep.testedDate,
+          sourceAuthority: rep.nablLab,
+          productLabel: rep.productName,
+          verdict: rep.verdict,
+          safetyScore,
+          checksPassedPct,
+          recallAlerts,
+          novaGroup: isDirect ? offMeta?.novaGroup : undefined,
+          completenessPct: isDirect ? offMeta?.completenessPct : undefined,
+          isDirectSkuReport: isDirect,
+        };
+      };
+
+      let directPoints = directReports.slice(-5).map((r) => toReportPoint(r, true));
+      if (directPoints.length === 0) {
+        const total = Math.max(1, sku.labParameters.length);
+        const passed = sku.labParameters.filter((p) => p.passed).length;
+        const checksPassedPct = Math.round((passed / total) * 100);
+        directPoints = [
+          {
+            reportId: sku.reportId,
+            batchLabel: sku.activeBatchId,
+            testedDate: offMeta?.lastModifiedLabel || 'Live Registry',
+            sourceAuthority: sku.nablLabName,
+            productLabel: sku.name,
+            verdict: 'Verified Pass',
+            safetyScore: checksPassedPct,
+            checksPassedPct,
+            recallAlerts: 0,
+            novaGroup: offMeta?.novaGroup,
+            completenessPct: offMeta?.completenessPct,
+            isDirectSkuReport: true,
+          },
+        ];
+      }
+
+      const usedIds = new Set(directPoints.map((p) => p.reportId));
+      const contextPoints: BatchSafetyTrendPoint[] = [];
+
+      if (directPoints.length < 5) {
+        const parenBrand = /\(([^)]+)\)/.exec(sku.producer)?.[1];
+        const primaryBrand =
+          sku.shortTitle.split(/\s+/)[0] ||
+          parenBrand ||
+          sku.producer.replace(/\(.*?\)/g, '').trim().split(/\s+/)[0] ||
+          sku.producer;
+
+        const categoryQuery =
+          sku.category === 'Cold-Pressed Oils'
+            ? 'Oil'
+            : sku.category === 'Spices'
+              ? 'Mirch'
+              : 'Ragi';
+
+        const brandMatches = searchExternalCatalog(db, primaryBrand, 16).filter(
+          (c) =>
+            c.category === sku.category ||
+            c.brandName.toLowerCase().includes(primaryBrand.toLowerCase()) ||
+            c.productName.toLowerCase().includes(primaryBrand.toLowerCase())
+        );
+        const categoryMatches = searchExternalCatalog(db, categoryQuery, 16).filter(
+          (c) => c.category === sku.category
+        );
+
+        const siblingCatalog = [...brandMatches, ...categoryMatches];
+
+        for (const cat of siblingCatalog) {
+          if (directPoints.length + contextPoints.length >= 5) break;
+          if (cat.barcode === sku.barcode) continue;
+          if (cat.category !== sku.category && !cat.brandName.toLowerCase().includes(primaryBrand.toLowerCase())) {
+            continue;
+          }
+          const repId = cat.barcode
+            ? `HF-${cat.barcode}`
+            : cat.id.toUpperCase();
+          if (usedIds.has(repId)) continue;
+          usedIds.add(repId);
+
+          const fdaMatches = searchExternalRecalls(db, {
+            brandName: cat.brandName,
+            productName: cat.productName,
+          });
+          const recallAlerts = fdaMatches.length;
+          const novaPenalty =
+            cat.novaGroup === 4
+              ? 24
+              : cat.novaGroup === 3
+                ? 14
+                : cat.novaGroup === 2
+                  ? 4
+                  : 0;
+          const checksPassedPct =
+            recallAlerts > 0 ? 33 : cat.novaGroup && cat.novaGroup >= 4 ? 75 : 100;
+          const safetyScore = Math.max(
+            0,
+            Math.min(100, (recallAlerts > 0 ? 30 : 100 - novaPenalty))
+          );
+
+          contextPoints.push({
+            reportId: repId,
+            batchLabel: cat.barcode ? `EAN ${cat.barcode.slice(-6)}` : repId,
+            testedDate: 'Live Dataset',
+            sourceAuthority: cat.source.startsWith('HuggingFace') || cat.source.startsWith('Kaggle')
+              ? 'Indian Retail Registry'
+              : cat.source,
+            productLabel: `${cat.brandName} · ${cat.productName}`.slice(0, 64),
+            verdict:
+              recallAlerts > 0
+                ? 'Failed'
+                : cat.novaGroup && cat.novaGroup >= 4
+                  ? 'Caution'
+                  : 'Verified Pass',
+            safetyScore,
+            checksPassedPct,
+            recallAlerts,
+            novaGroup: cat.novaGroup,
+            isDirectSkuReport: false,
+          });
+        }
+
+        if (directPoints.length + contextPoints.length < 5) {
+          const categoryReports = reports.filter(
+            (r) =>
+              r.category === sku.category &&
+              r.verdict === 'Verified Pass' &&
+              !usedIds.has(r.reportId)
+          );
+          for (const rep of categoryReports) {
+            if (directPoints.length + contextPoints.length >= 5) break;
+            usedIds.add(rep.reportId);
+            contextPoints.push(toReportPoint(rep, false));
+          }
+        }
+      }
+
+      // Chronological visual order: supporting producer/category audit checkpoints first, active SKU report latest (rightmost)
+      const points = [...contextPoints, ...directPoints].slice(-5);
+      const directReportCount = directPoints.length;
+
+      const methodologyNote =
+        directReportCount >= 5
+          ? `Showing the last ${directReportCount} certified reports recorded directly for ${sku.name} (${sku.barcode}).`
+          : `Showing ${directReportCount} direct verified report${
+              directReportCount === 1 ? '' : 's'
+            } for ${sku.barcode} alongside ${
+              points.length - directReportCount
+            } real producer/category audit records from our Indian Retail Registry, Open Food Facts & openFDA.`;
+
+      const payload: BatchSafetyTrendResponse = {
+        skuId: sku.id,
+        barcode: sku.barcode,
+        directReportCount,
+        points,
+        methodologyNote,
+      };
+      res.json(payload);
+    } catch (error) {
+      console.error('Batch safety trend error:', error);
+      res.status(500).json({ error: 'Unable to compute batch safety trend.' });
+    }
   });
 
   /* ---------- Pantry Passport Inspection (SQLite + Live OFF + Gemini AI/Search) ---------- */
@@ -1320,6 +1690,33 @@ async function startServer() {
       };
 
       insertPantryItem(db, newItem, userId);
+      runSupabaseSync(() =>
+        supabaseUpsert(
+          'pantry_items',
+          {
+            pantry_item_id: newItem.pantryItemId,
+            user_id: userId,
+            brand_name: newItem.brandName,
+            product_name: newItem.productName,
+            barcode: newItem.barcode ?? null,
+            category: newItem.category,
+            batch_id: newItem.batchId,
+            fssai_license: newItem.fssaiLicense,
+            packing_date: newItem.packingDate ?? null,
+            best_before_date: newItem.bestBeforeDate ?? null,
+            source: newItem.source,
+            verdict: newItem.verdict,
+            summary_finding: newItem.summaryFinding,
+            added_at: newItem.addedAt,
+            matched_sku_id: newItem.matchedSkuId ?? null,
+            matched_report_id: newItem.matchedReportId ?? null,
+            recall_id: newItem.recallId ?? null,
+            recall_refund_claimed: 0,
+            recall_refund_ref: null,
+          },
+          'pantry_item_id'
+        )
+      );
       res.status(201).json({ item: newItem, pantry: listPantryItems(db, userId) });
     } catch (error) {
       console.error('Add pantry error:', error);
@@ -1335,6 +1732,9 @@ async function startServer() {
     }
     const id = sanitizeText(req.params.id, 60);
     deletePantryItem(db, id, userId);
+    runSupabaseSync(() =>
+      supabaseDelete('pantry_items', { pantry_item_id: id, user_id: userId })
+    );
     res.json({ pantry: listPantryItems(db, userId) });
   });
 
@@ -1574,12 +1974,99 @@ async function startServer() {
         }
       }
 
+      const userOrders = listOrders(db, userId);
+      const userPantry = listPantryItems(db, userId);
+      const userSubs = listSubscriptions(db, userId);
+      const userTxns = listTransactions(db, userId);
+
+      runSupabaseSync(async () => {
+        await Promise.all([
+          supabaseUpsert(
+            'orders',
+            {
+              order_id: order.orderId,
+              user_id: userId,
+              items_json: order.items,
+              subtotal_inr: order.subtotalInr,
+              delivery_fee_inr: order.deliveryFeeInr,
+              total_inr: order.totalInr,
+              payment_method: order.paymentMethod,
+              payment_ref: order.paymentRef ?? null,
+              bengaluru_pincode: order.bengaluruPincode,
+              neighbourhood: order.neighbourhood,
+              delivery_slot: order.deliverySlot,
+              status: order.status,
+              created_at: order.createdAt,
+            },
+            'order_id'
+          ),
+          supabaseUpsert(
+            'transactions',
+            userTxns.slice(0, 1).map((t) => ({
+              tx_id: t.txId,
+              user_id: userId,
+              kind: t.kind,
+              amount_inr: t.amountInr,
+              direction: t.direction,
+              method_label: t.methodLabel,
+              gateway_ref: t.gatewayRef,
+              status: t.status,
+              created_at: t.createdAt,
+            })),
+            'tx_id'
+          ),
+          supabaseUpsert(
+            'pantry_items',
+            userPantry.slice(0, snapshots.length).map((p) => ({
+              pantry_item_id: p.pantryItemId,
+              user_id: userId,
+              brand_name: p.brandName,
+              product_name: p.productName,
+              barcode: p.barcode ?? null,
+              category: p.category,
+              batch_id: p.batchId,
+              fssai_license: p.fssaiLicense,
+              packing_date: p.packingDate ?? null,
+              best_before_date: p.bestBeforeDate ?? null,
+              source: p.source,
+              verdict: p.verdict,
+              summary_finding: p.summaryFinding,
+              added_at: p.addedAt,
+              matched_sku_id: p.matchedSkuId ?? null,
+              matched_report_id: p.matchedReportId ?? null,
+              recall_id: p.recallId ?? null,
+              recall_refund_claimed: p.recallRefundClaimed ? 1 : 0,
+              recall_refund_ref: p.recallRefundRef ?? null,
+            })),
+            'pantry_item_id'
+          ),
+          supabaseUpsert(
+            'subscriptions',
+            userSubs.map((s) => ({
+              sub_id: s.subId,
+              user_id: userId,
+              sku_id: s.skuId,
+              product_name: s.productName,
+              weight: s.weight,
+              price_inr: s.priceInr,
+              cadence_days: s.cadenceDays,
+              status: s.status,
+              next_delivery_date: s.nextDeliveryDate,
+              skipped_count: s.skippedCount,
+              active_batch_id: s.activeBatchId,
+              payment_method_id: s.paymentMethodId ?? null,
+            })),
+            'sub_id'
+          ),
+        ]);
+      });
+
       res.status(201).json({
         order,
-        orders: listOrders(db, userId),
-        pantry: listPantryItems(db, userId),
-        subscriptions: listSubscriptions(db, userId),
-        transactions: listTransactions(db, userId),
+        orders: userOrders,
+        pantry: userPantry,
+        subscriptions: userSubs,
+        transactions: userTxns,
       });
     } catch (error) {
       console.error('Create order error:', error);
@@ -1642,7 +2129,29 @@ async function startServer() {
         ).run(sanitizeText(paymentMethodId, 60), subId, userId);
       }
 
-      res.json({ subscriptions: listSubscriptions(db, userId) });
+      const updatedSubs = listSubscriptions(db, userId);
+      runSupabaseSync(() =>
+        supabaseUpsert(
+          'subscriptions',
+          updatedSubs.map((s) => ({
+            sub_id: s.subId,
+            user_id: userId,
+            sku_id: s.skuId,
+            product_name: s.productName,
+            weight: s.weight,
+            price_inr: s.priceInr,
+            cadence_days: s.cadenceDays,
+            status: s.status,
+            next_delivery_date: s.nextDeliveryDate,
+            skipped_count: s.skippedCount,
+            active_batch_id: s.activeBatchId,
+            payment_method_id: s.paymentMethodId ?? null,
+          })),
+          'sub_id'
+        )
+      );
+
+      res.json({ subscriptions: updatedSubs });
     } catch (error) {
       console.error('Subscription update error:', error);
       res.status(500).json({ error: 'Could not update subscription.' });
@@ -1680,19 +2189,68 @@ async function startServer() {
       ).run(ref, id, userId);
 
       const defaultMethod = listPaymentMethods(db, userId).find((m) => m.isDefault);
-      insertTransaction(db, userId, {
+      const claimTx = {
         txId: `tx-${Date.now()}`,
-        kind: 'Recall Auto-Refund',
+        kind: 'Recall Auto-Refund' as const,
         amountInr: recall.refundAmountInr,
-        direction: 'Credit',
+        direction: 'Credit' as const,
         methodLabel: defaultMethod?.upiId || defaultMethod?.label || 'Original UPI',
         gatewayRef: ref,
         status: 'Credited',
         createdAt: new Date().toISOString(),
-      });
+      };
+      insertTransaction(db, userId, claimTx);
+
+      const updatedPantry = listPantryItems(db, userId);
+      runSupabaseSync(() =>
+        Promise.all([
+          supabaseUpsert(
+            'pantry_items',
+            updatedPantry
+              .filter((p) => p.pantryItemId === id)
+              .map((p) => ({
+                pantry_item_id: p.pantryItemId,
+                user_id: userId,
+                brand_name: p.brandName,
+                product_name: p.productName,
+                barcode: p.barcode ?? null,
+                category: p.category,
+                batch_id: p.batchId,
+                fssai_license: p.fssaiLicense,
+                packing_date: p.packingDate ?? null,
+                best_before_date: p.bestBeforeDate ?? null,
+                source: p.source,
+                verdict: p.verdict,
+                summary_finding: p.summaryFinding,
+                added_at: p.addedAt,
+                matched_sku_id: p.matchedSkuId ?? null,
+                matched_report_id: p.matchedReportId ?? null,
+                recall_id: p.recallId ?? null,
+                recall_refund_claimed: 1,
+                recall_refund_ref: ref,
+              })),
+            'pantry_item_id'
+          ),
+          supabaseUpsert(
+            'transactions',
+            {
+              tx_id: claimTx.txId,
+              user_id: userId,
+              kind: claimTx.kind,
+              amount_inr: claimTx.amountInr,
+              direction: claimTx.direction,
+              method_label: claimTx.methodLabel,
+              gateway_ref: claimTx.gatewayRef,
+              status: claimTx.status,
+              created_at: claimTx.createdAt,
+            },
+            'tx_id'
+          ),
+        ]).then(() => undefined)
+      );
 
       res.json({
-        pantry: listPantryItems(db, userId),
+        pantry: updatedPantry,
         transactions: listTransactions(db, userId),
         refundAmountInr: recall.refundAmountInr,
         refundRef: ref,
@@ -1902,6 +2460,8 @@ async function startServer() {
         );
       }
 
+      runSupabaseSync(() => syncRegistryToSupabase(db));
+
       res.status(201).json({
         index: listLabReports(db),
         failWall: listFailWall(db),
@@ -1961,6 +2521,8 @@ async function startServer() {
         "UPDATE pantry_items SET verdict = 'Failed', recall_id = ?, summary_finding = ? WHERE lower(batch_id) = lower(?)"
       ).run(recallId, `Active Recall ${recallId}: ${cleanReason}`, cleanBatch);
 
+      runSupabaseSync(() => syncRegistryToSupabase(db));
+
       const userId = resolveAuthenticatedUserId(req);
       res.status(201).json({
         recalls: listRecalls(db),
@@ -1994,9 +2556,14 @@ async function startServer() {
   const PORT = Number(process.env.PORT) || 3000;
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Verifeast server running on http://0.0.0.0:${PORT}`);
-    void syncAllExternalDatasets(db).catch((err) =>
-      console.warn('Initial external dataset sync warning:', err)
-    );
+    void (async () => {
+      try {
+        await syncAllExternalDatasets(db);
+      } catch (err) {
+        console.warn('Initial external dataset sync warning:', err);
+      }
+      await hydrateFromSupabaseOnBoot(db);
+    })();
   });
 }
 

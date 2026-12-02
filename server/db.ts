@@ -38,6 +38,7 @@ export function getDb(): DatabaseSync {
 
   db.exec(`
     PRAGMA journal_mode = WAL;
+    PRAGMA busy_timeout = 5000;
 
     CREATE TABLE IF NOT EXISTS verified_skus (
       id TEXT PRIMARY KEY,
@@ -985,10 +986,12 @@ export function searchExternalRecalls(
   opts: { query?: string; brandName?: string; productName?: string }
 ): ExternalRecallRecord[] {
   const genericWords = new Set([
-    'powder', 'pack', 'india', 'food', 'pure', 'product', 'spice', 'spices',
-    'chilli', 'chili', 'turmeric', 'pepper', 'mustard', 'sesame', 'coconut',
-    'groundnut', 'oil', 'oils', 'jaggery', 'ragi', 'salt', 'black', 'red',
-    'cold', 'pressed', 'virgin', 'masala', 'organic', 'natural', 'brand',
+    'powder', 'pack', 'india', 'food', 'foods', 'pure', 'product', 'products',
+    'spice', 'spices', 'chilli', 'chili', 'turmeric', 'pepper', 'mustard',
+    'sesame', 'coconut', 'groundnut', 'oil', 'oils', 'jaggery', 'ragi',
+    'salt', 'black', 'red', 'cold', 'pressed', 'virgin', 'masala', 'organic',
+    'natural', 'brand', 'agro', 'flour', 'rice', 'ltd', 'pvt', 'llc', 'inc',
+    'mills', 'sugar', 'green', 'retail', 'consumer', 'simply', 'better',
   ]);
 
   const rawBrand = (opts.brandName ?? '').trim().toLowerCase();
@@ -1008,14 +1011,19 @@ export function searchExternalRecalls(
   );
   if (specificTokens.length === 0) return [];
 
+  const matchesWord = (hay: string, tok: string) => {
+    const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`\\b${escaped}\\b`, 'i').test(hay);
+  };
+
   const all = listExternalRecalls(db, 60);
   return all
     .filter((rec) => {
-      const hay = `${rec.recallingFirm} ${rec.productDescription} ${rec.reasonForRecall}`.toLowerCase();
+      const hay = `${rec.recallingFirm} ${rec.productDescription} ${rec.reasonForRecall}`;
       if (brandTokens.length > 0) {
-        return brandTokens.some((tok) => hay.includes(tok));
+        return brandTokens.some((tok) => matchesWord(hay, tok));
       }
-      return specificTokens.some((tok) => hay.includes(tok));
+      return specificTokens.some((tok) => matchesWord(hay, tok));
     })
     .slice(0, 4);
 }

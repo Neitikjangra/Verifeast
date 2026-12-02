@@ -565,7 +565,7 @@ export default function App() {
     if (!updated) {
       throw new Error('Could not sync live external datasets or FSSAI alerts.');
     }
-    showToast('Synced Hugging Face, Kaggle, openFDA & FSSAI feeds');
+    showToast('Synced live retail registry, openFDA & FSSAI feeds');
   };
 
   const bagCount = bagItems.reduce((sum, item) => sum + item.quantity, 0);

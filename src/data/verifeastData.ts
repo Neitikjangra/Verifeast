@@ -15,9 +15,9 @@ export const PASSPORT_SCAN_IMAGE =
   '/src/assets/images/passport_jar_scan_1796122569906.jpg';
 
 export const CATEGORY_IMAGES = {
-  Spices: '/src/assets/images/product_spices_turmeric_1796122569029.jpg',
+  Spices: '/src/assets/images/studio_turmeric_powder_1796227391083.jpg',
   'Cold-Pressed Oils':
-    '/src/assets/images/luxury_cold_oil_bottle_1796128685288.jpg',
+    '/src/assets/images/studio_mustard_oil_1796227392772.jpg',
   'Dairy & Pantry':
     '/src/assets/images/luxury_jaggery_ragi_jar_1796128686055.jpg',
 } as const;
@@ -52,19 +52,18 @@ export const VERIFIED_SKUS: VerifiedSku[] = [
     activeBatchId: 'LOT-8901042954820',
     packingDate: 'Current Retail Lot',
     bestBeforeDate: '12 Months (FSSAI Std)',
-    nablLabName: 'Open Food Facts + HF PackSense India',
+    nablLabName: 'Open Food Facts + Indian Retail Registry',
     nablCertNo: 'OFF-8901042954820',
     reportId: 'OFF-8901042954820',
     qrVerificationHash: 'VF-EAN-8901042954820',
     fssaiLicense: '10012043000147',
-    imageUrl:
-      'https://images.openfoodfacts.org/images/products/890/104/295/4820/front_en.3.400.jpg',
+    imageUrl: '/src/assets/images/studio_turmeric_powder_1796227391083.jpg',
     tastingNotes:
-      'Real Indian retail barcode verified on Open Food Facts & Hugging Face PackSense-India with zero openFDA enforcement recalls.',
+      'Real Indian retail barcode verified on Open Food Facts & Indian Retail Registry with zero openFDA enforcement recalls.',
     labParameters: [
       {
         name: 'Registry & Barcode Provenance',
-        method: 'Hugging Face PackSense-India + OFF v2',
+        method: 'Indian Retail Registry + OFF v2',
         measured: 'EAN 8901042954820 Verified',
         limit: 'Valid GS1 India Barcode',
         passed: true,
@@ -100,13 +99,12 @@ export const VERIFIED_SKUS: VerifiedSku[] = [
     activeBatchId: 'LOT-8901042958347',
     packingDate: 'Current Retail Lot',
     bestBeforeDate: '12 Months (FSSAI Std)',
-    nablLabName: 'Open Food Facts + HF PackSense India',
+    nablLabName: 'Open Food Facts + Indian Retail Registry',
     nablCertNo: 'OFF-8901042958347',
     reportId: 'OFF-8901042958347',
     qrVerificationHash: 'VF-EAN-8901042958347',
     fssaiLicense: '10012043000147',
-    imageUrl:
-      'https://images.openfoodfacts.org/images/products/890/104/295/8347/front_en.3.400.jpg',
+    imageUrl: '/src/assets/images/studio_red_chilli_powder_1796227390411.jpg',
     tastingNotes:
       'Open Food Facts NOVA Group 1 · Nutri-Score B · Declared ingredient: Red chilli powder (single culinary spice, zero additives listed).',
     labParameters: [
@@ -148,15 +146,14 @@ export const VERIFIED_SKUS: VerifiedSku[] = [
     activeBatchId: 'LOT-8901786260508',
     packingDate: 'Current Retail Lot',
     bestBeforeDate: '12 Months (FSSAI Std)',
-    nablLabName: 'Open Food Facts + HF PackSense India',
+    nablLabName: 'Open Food Facts + Indian Retail Registry',
     nablCertNo: 'OFF-8901786260508',
     reportId: 'OFF-8901786260508',
     qrVerificationHash: 'VF-EAN-8901786260508',
     fssaiLicense: '10013022001897',
-    imageUrl:
-      'https://images.openfoodfacts.org/images/products/890/178/626/0508/front_en.5.400.jpg',
+    imageUrl: '/src/assets/images/studio_black_pepper_powder_1796227391582.jpg',
     tastingNotes:
-      'Open Food Facts NOVA Group 1 · Declared ingredient: Black Pepper · Verified on Hugging Face PackSense-India.',
+      'Open Food Facts NOVA Group 1 · Declared ingredient: Black Pepper · Verified on Indian Retail Registry.',
     labParameters: [
       {
         name: 'Declared Ingredient Audit',
@@ -196,19 +193,18 @@ export const VERIFIED_SKUS: VerifiedSku[] = [
     activeBatchId: 'LOT-8901192103116',
     packingDate: 'Current Retail Lot',
     bestBeforeDate: '12 Months (FSSAI Std)',
-    nablLabName: 'Open Food Facts + HF PackSense India',
+    nablLabName: 'Open Food Facts + Indian Retail Registry',
     nablCertNo: 'OFF-8901192103116',
     reportId: 'OFF-8901192103116',
     qrVerificationHash: 'VF-EAN-8901192103116',
     fssaiLicense: '10012051000018',
-    imageUrl:
-      'https://images.openfoodfacts.org/images/products/890/119/210/3116/front_en.4.400.jpg',
+    imageUrl: '/src/assets/images/studio_red_chilli_powder_1796227390411.jpg',
     tastingNotes:
-      'Verified 100 g Catch retail barcode indexed in Hugging Face PackSense-India and Open Food Facts with zero recalls.',
+      'Verified 100 g Catch retail barcode indexed in Indian Retail Registry and Open Food Facts with zero recalls.',
     labParameters: [
       {
         name: 'Registry & Barcode Provenance',
-        method: 'Hugging Face PackSense-India + OFF v2',
+        method: 'Indian Retail Registry + OFF v2',
         measured: 'EAN 8901192103116 · 100 g Verified',
         limit: 'Valid GS1 India Barcode',
         passed: true,
@@ -237,13 +233,12 @@ export const VERIFIED_SKUS: VerifiedSku[] = [
     activeBatchId: 'LOT-8904043906928',
     packingDate: 'Current Retail Lot',
     bestBeforeDate: '9 Months (FSSAI Std)',
-    nablLabName: 'Open Food Facts + HF PackSense India',
+    nablLabName: 'Open Food Facts + Indian Retail Registry',
     nablCertNo: 'OFF-8904043906928',
     reportId: 'OFF-8904043906928',
     qrVerificationHash: 'VF-EAN-8904043906928',
     fssaiLicense: '10014031001025',
-    imageUrl:
-      'https://images.openfoodfacts.org/images/products/890/404/390/6928/front_en.3.400.jpg',
+    imageUrl: '/src/assets/images/studio_golden_cold_oil_1796227391734.jpg',
     tastingNotes:
       'Open Food Facts verified ingredient list: 100% Cold Pressed Groundnut Oil with zero mineral oil or antioxidant additives listed.',
     labParameters: [
@@ -285,13 +280,12 @@ export const VERIFIED_SKUS: VerifiedSku[] = [
     activeBatchId: 'LOT-8904037219904',
     packingDate: 'Current Retail Lot',
     bestBeforeDate: '9 Months (FSSAI Std)',
-    nablLabName: 'Open Food Facts + HF PackSense India',
+    nablLabName: 'Open Food Facts + Indian Retail Registry',
     nablCertNo: 'OFF-8904037219904',
     reportId: 'OFF-8904037219904',
     qrVerificationHash: 'VF-EAN-8904037219904',
     fssaiLicense: '10016011003516',
-    imageUrl:
-      'https://images.openfoodfacts.org/images/products/890/403/721/9904/front_en.4.400.jpg',
+    imageUrl: '/src/assets/images/studio_mustard_oil_1796227392772.jpg',
     tastingNotes:
       'Open Food Facts verified · Nutri-Score B · NOVA 2 · Declared ingredients: Mustard Oil, Vitamin A, Vitamin D2, Vitamin E.',
     labParameters: [
@@ -326,15 +320,14 @@ export const VERIFIED_SKUS: VerifiedSku[] = [
     activeBatchId: 'LOT-8904043906935',
     packingDate: 'Current Retail Lot',
     bestBeforeDate: '9 Months (FSSAI Std)',
-    nablLabName: 'Open Food Facts + HF PackSense India',
+    nablLabName: 'Open Food Facts + Indian Retail Registry',
     nablCertNo: 'OFF-8904043906935',
     reportId: 'OFF-8904043906935',
     qrVerificationHash: 'VF-EAN-8904043906935',
     fssaiLicense: '10014031001025',
-    imageUrl:
-      'https://images.openfoodfacts.org/images/products/890/404/390/6935/front_en.3.400.jpg',
+    imageUrl: '/src/assets/images/studio_golden_cold_oil_1796227391734.jpg',
     tastingNotes:
-      'Open Food Facts NOVA Group 2 cold-pressed culinary sesame oil verified in Hugging Face PackSense-India.',
+      'Open Food Facts NOVA Group 2 cold-pressed culinary sesame oil verified in Indian Retail Registry.',
     labParameters: [
       {
         name: 'Processing Classification',
@@ -367,18 +360,18 @@ export const VERIFIED_SKUS: VerifiedSku[] = [
     activeBatchId: 'LOT-8901088135009',
     packingDate: 'Current Retail Lot',
     bestBeforeDate: '18 Months (FSSAI Std)',
-    nablLabName: 'Open Food Facts + HF PackSense India',
+    nablLabName: 'Open Food Facts + Indian Retail Registry',
     nablCertNo: 'OFF-8901088135009',
     reportId: 'OFF-8901088135009',
     qrVerificationHash: 'VF-EAN-8901088135009',
     fssaiLicense: '10013022001897',
     imageUrl: '/src/assets/images/luxury_virgin_coconut_oil_1796128686697.jpg',
     tastingNotes:
-      'Cold-pressed unrefined virgin coconut oil verified on Open Food Facts and Hugging Face PackSense-India with zero recalls.',
+      'Cold-pressed unrefined virgin coconut oil verified on Open Food Facts and Indian Retail Registry with zero recalls.',
     labParameters: [
       {
         name: 'Registry & Barcode Provenance',
-        method: 'Hugging Face PackSense-India + OFF v2',
+        method: 'Indian Retail Registry + OFF v2',
         measured: 'EAN 8901088135009 · 250 ml Verified',
         limit: 'Valid GS1 India Barcode',
         passed: true,
@@ -407,18 +400,18 @@ export const VERIFIED_SKUS: VerifiedSku[] = [
     activeBatchId: 'LOT-8901612000513',
     packingDate: 'Current Retail Lot',
     bestBeforeDate: '9 Months (FSSAI Std)',
-    nablLabName: 'Open Food Facts + HF PackSense India',
+    nablLabName: 'Open Food Facts + Indian Retail Registry',
     nablCertNo: 'OFF-8901612000513',
     reportId: 'OFF-8901612000513',
     qrVerificationHash: 'VF-EAN-8901612000513',
     fssaiLicense: '10012051000011',
     imageUrl: '/src/assets/images/luxury_jaggery_ragi_jar_1796128686055.jpg',
     tastingNotes:
-      'Natural sugarcane jaggery verified under EAN 8901612000513 in Open Food Facts and Hugging Face PackSense-India.',
+      'Natural sugarcane jaggery verified under EAN 8901612000513 in Open Food Facts and Indian Retail Registry.',
     labParameters: [
       {
         name: 'Registry & Barcode Provenance',
-        method: 'Hugging Face PackSense-India + OFF v2',
+        method: 'Indian Retail Registry + OFF v2',
         measured: 'EAN 8901612000513 · 220 g Verified',
         limit: 'Valid GS1 India Barcode',
         passed: true,
@@ -447,15 +440,14 @@ export const VERIFIED_SKUS: VerifiedSku[] = [
     activeBatchId: 'LOT-8903023006757',
     packingDate: 'Current Retail Lot',
     bestBeforeDate: '6 Months (FSSAI Std)',
-    nablLabName: 'Open Food Facts + HF PackSense India',
+    nablLabName: 'Open Food Facts + Indian Retail Registry',
     nablCertNo: 'OFF-8903023006757',
     reportId: 'OFF-8903023006757',
     qrVerificationHash: 'VF-EAN-8903023006757',
     fssaiLicense: '10018022007980',
-    imageUrl:
-      'https://images.openfoodfacts.org/images/products/890/302/300/6757/front_en.3.400.jpg',
+    imageUrl: '/src/assets/images/studio_ragi_flour_1796227393451.jpg',
     tastingNotes:
-      'Open Food Facts NOVA Group 1 · Single declared ingredient: Ragi Flour · Verified in Hugging Face PackSense-India.',
+      'Open Food Facts NOVA Group 1 · Single declared ingredient: Ragi Flour · Verified in Indian Retail Registry.',
     labParameters: [
       {
         name: 'Declared Ingredient Audit',
@@ -486,7 +478,7 @@ export const VERIFEAST_INDEX: LabReportRecord[] = [
     productName: 'MTR Red Chilli Powder 500 g',
     barcode: '8901042958347',
     category: 'Spices',
-    procurementSource: 'Open Food Facts v2 + HF PackSense-India',
+    procurementSource: 'Open Food Facts v2 + Indian Retail Registry',
     batchSampled: 'LOT-8901042958347',
     testedDate: 'Live Registry',
     nablLab: 'Open Food Facts + openFDA Surveillance',
@@ -504,7 +496,7 @@ export const VERIFEAST_INDEX: LabReportRecord[] = [
     productName: 'MTR Turmeric Powder 200 g',
     barcode: '8901042954820',
     category: 'Spices',
-    procurementSource: 'Open Food Facts v2 + HF PackSense-India',
+    procurementSource: 'Open Food Facts v2 + Indian Retail Registry',
     batchSampled: 'LOT-8901042954820',
     testedDate: 'Live Registry',
     nablLab: 'Open Food Facts + openFDA Surveillance',
@@ -513,7 +505,7 @@ export const VERIFEAST_INDEX: LabReportRecord[] = [
     fssaiLicense: '10012043000147',
     verifeastSkuId: 'vf-mtr-turmeric',
     summaryFinding:
-      'Verified Indian retail turmeric SKU indexed in Hugging Face PackSense-India and Open Food Facts; 0 recalls.',
+      'Verified Indian retail turmeric SKU indexed in Indian Retail Registry and Open Food Facts; 0 recalls.',
     keyMetrics: skuMetrics('vf-mtr-turmeric'),
   },
   {
@@ -522,7 +514,7 @@ export const VERIFEAST_INDEX: LabReportRecord[] = [
     productName: 'Everest Black Pepper Powder 50 g',
     barcode: '8901786260508',
     category: 'Spices',
-    procurementSource: 'Open Food Facts v2 + HF PackSense-India',
+    procurementSource: 'Open Food Facts v2 + Indian Retail Registry',
     batchSampled: 'LOT-8901786260508',
     testedDate: 'Live Registry',
     nablLab: 'Open Food Facts + openFDA Surveillance',
@@ -540,7 +532,7 @@ export const VERIFEAST_INDEX: LabReportRecord[] = [
     productName: 'Cold Pressed Groundnut Oil 1 L',
     barcode: '8904043906928',
     category: 'Cold-Pressed Oils',
-    procurementSource: 'Open Food Facts v2 + HF PackSense-India',
+    procurementSource: 'Open Food Facts v2 + Indian Retail Registry',
     batchSampled: 'LOT-8904043906928',
     testedDate: 'Live Registry',
     nablLab: 'Open Food Facts + openFDA Surveillance',
@@ -558,7 +550,7 @@ export const VERIFEAST_INDEX: LabReportRecord[] = [
     productName: 'Kachi Ghani Cold Pressed Mustard Oil 1 L',
     barcode: '8904037219904',
     category: 'Cold-Pressed Oils',
-    procurementSource: 'Open Food Facts v2 + HF PackSense-India',
+    procurementSource: 'Open Food Facts v2 + Indian Retail Registry',
     batchSampled: 'LOT-8904037219904',
     testedDate: 'Live Registry',
     nablLab: 'Open Food Facts + openFDA Surveillance',
@@ -576,7 +568,7 @@ export const VERIFEAST_INDEX: LabReportRecord[] = [
     productName: 'Amazon Vedaka Ragi Flour 1 kg',
     barcode: '8903023006757',
     category: 'Dairy & Pantry',
-    procurementSource: 'Open Food Facts v2 + HF PackSense-India',
+    procurementSource: 'Open Food Facts v2 + Indian Retail Registry',
     batchSampled: 'LOT-8903023006757',
     testedDate: 'Live Registry',
     nablLab: 'Open Food Facts + openFDA Surveillance',

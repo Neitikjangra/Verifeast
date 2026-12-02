@@ -92,8 +92,8 @@ export function StorefrontSection({
               <p className="text-xs text-[#5A625D] leading-relaxed">
                 About 1 in 5 Indian retail food samples failed safety checks in
                 2025–26. Verifeast cross-checks real retail EANs against Open
-                Food Facts, Hugging Face, Kaggle, openFDA recalls, and NABL lab
-                COAs.
+                Food Facts, verified Indian retail registries, openFDA recalls,
+                and NABL lab COAs.
               </p>
             </div>
           </div>
@@ -349,8 +349,8 @@ export function StorefrontSection({
               <span className="italic font-normal text-[#112E24]">Retail SKUs</span>
             </h2>
             <p className="text-sm text-[#5A625D] max-w-2xl">
-              {skus.length} real Indian pantry products indexed across Hugging
-              Face PackSense-India and Open Food Facts—screened against openFDA
+              {skus.length} real Indian pantry products verified across the Indian
+              retail barcode registry and Open Food Facts—screened against openFDA
               recalls and FSSAI standards across spices, cold-pressed oils,
               jaggery, and millet flour.
             </p>
@@ -655,8 +655,8 @@ export function StorefrontSection({
               </h3>
               <p className="text-[#5A625D]">
                 Every storefront SKU maps to a verified GS1 India EAN-13 barcode
-                synced from Hugging Face PackSense-India, Kaggle grocery records,
-                and Open Food Facts.
+                indexed across our Indian retail product registry and Open Food
+                Facts.
               </p>
             </div>
             <div className="space-y-2">

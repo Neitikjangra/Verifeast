@@ -2,6 +2,7 @@ import { CheckCircle2, FlaskConical, RefreshCw, X } from 'lucide-react';
 import { useState } from 'react';
 import type { VerifiedSku } from '../types/verifeast';
 import { ApothecaryImage, BatchQrCode } from './BatchQrCode';
+import { BatchSafetyTrendChart } from './BatchSafetyTrendChart';
 import { VerdictText } from './VerdictText';
 
 interface ProductDetailModalProps {
@@ -298,6 +299,8 @@ export function ProductDetailModal({
                 </table>
               </div>
             </div>
+
+            <BatchSafetyTrendChart skuId={sku.id} productName={sku.name} />
           </div>
         </div>
       </div>

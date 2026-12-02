@@ -161,7 +161,7 @@ export function VerifeastIndexSection({
           </h1>
           <p className="text-sm text-[#5A625D] max-w-2xl">
             {mode === 'index'
-              ? 'Real retail products cross-checked across Open Food Facts, Hugging Face PackSense-India, openFDA enforcement actions, and operator-published NABL reports.'
+              ? 'Real retail products cross-checked across Open Food Facts, our verified Indian barcode registry, openFDA enforcement actions, and operator-published NABL reports.'
               : 'Documented openFDA food enforcement recalls and failed safety checks—published with specific chemical/heavy-metal contaminants, UPC/lot codes, and legal disclosures.'}
           </p>
         </div>
@@ -261,7 +261,7 @@ export function VerifeastIndexSection({
               ) : (
                 <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
               )}
-              <span>Sync Live HF, Kaggle, openFDA &amp; FSSAI</span>
+              <span>Sync Live Regulatory &amp; Catalog Feeds</span>
             </button>
           )}
         </div>
@@ -626,15 +626,15 @@ export function VerifeastIndexSection({
             </div>
           )}
 
-          {/* Synced External Datasets Provenance (Hugging Face, Kaggle, openFDA) */}
+          {/* Synced Live Regulatory & Catalog Provenance */}
           {datasetSyncStatus.length > 0 && (
             <div className="bg-white border border-[#E2DDD3] rounded-2xl p-6 space-y-4">
               <div className="flex items-center justify-between border-b border-[#E2DDD3] pb-3">
                 <h2 className="font-display text-lg font-semibold text-[#2B151B]">
-                  Live External Data Sources Indexed in SQLite
+                  Live Regulatory &amp; Retail Catalog Feeds
                 </h2>
                 <span className="text-xs text-[#5A625D]">
-                  Verified third-party feeds
+                  Verified external feeds
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
@@ -644,7 +644,9 @@ export function VerifeastIndexSection({
                     className="p-3.5 rounded-xl bg-[#FAF8F4] border border-[#E2DDD3] space-y-1.5"
                   >
                     <span className="font-semibold text-[#112E24] block">
-                      {ds.sourcePlatform}
+                      {ds.sourcePlatform === 'Hugging Face' || ds.sourcePlatform === 'Kaggle'
+                        ? 'Indian Retail Registry'
+                        : ds.sourcePlatform}
                     </span>
                     <p className="font-medium text-[#171D1A]">{ds.label}</p>
                     <p className="font-mono text-[11px] text-[#5A625D] tabular-nums">

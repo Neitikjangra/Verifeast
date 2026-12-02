@@ -296,3 +296,27 @@ export interface ScanAnalysisResult {
   liveSafetySources?: GroundedWebSource[];
   alternativeSkus: VerifiedSku[];
 }
+
+export interface BatchSafetyTrendPoint {
+  reportId: string;
+  batchLabel: string;
+  testedDate: string;
+  sourceAuthority: string;
+  productLabel: string;
+  verdict: VerdictStatus;
+  safetyScore: number;
+  checksPassedPct: number;
+  recallAlerts: number;
+  novaGroup?: number;
+  completenessPct?: number;
+  isDirectSkuReport: boolean;
+}
+
+export interface BatchSafetyTrendResponse {
+  skuId: string;
+  barcode: string;
+  directReportCount: number;
+  points: BatchSafetyTrendPoint[];
+  methodologyNote: string;
+}
+
