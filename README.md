@@ -43,7 +43,7 @@ Only brand logos, product photography and the delivery pincode hub list are stat
 
 ### AI (Google Gemini)
 
-- Models are tried in order: `GEMINI_MODEL` (optional override), then `gemini-3.8-flash`, `gemini-4-hydrogen`, `gemini-3.5-flash`, `gemini-3.5-flash-lite`. Overloaded (503), rate-limited (429) or retired (404) models fall through to the next one, and the last model that worked is tried first next time.
+- Models are tried in order: `GEMINI_MODEL` (optional override), then `gemini-3.5-flash-lite` (fastest and most available), `gemini-flash-lite-latest`, `gemini-3.5-flash`, `gemini-3.8-flash`. Overloaded (503), rate-limited (429) or retired (404) models fall through to the next one, and the last model that worked is tried first next time.
 - Each model gets at most 9 s (15 s for the last one), busy models get one more try after a short pause, and the whole chain is capped at 22 s so a request always finishes inside Vercel's 30 s function limit.
 - **Label scanning and ingredient audits** work on the free Gemini tier.
 - **Live FSSAI alerts and web-grounded safety notes** use Google Search grounding, which Google only allows on a Gemini project **with billing enabled**. Without it those two features stay empty; everything else keeps working.
