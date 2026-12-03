@@ -5,7 +5,6 @@ import {
   getStoragePublicUrl,
   getSupabaseAdmin,
 } from '../server/supabaseClient.ts';
-import { VERIFIED_SKUS } from '../src/data/verifeastData.ts';
 
 async function ensureBucket(name: string, isPublic: boolean) {
   const sb = getSupabaseAdmin();
@@ -59,9 +58,16 @@ async function main() {
   console.log(`Uploaded ${uploaded}/${files.length} images to product-assets.`);
 
   // Update verified_skus.image_url in Supabase PostgreSQL to point to Supabase Storage public URLs
-  for (const sku of VERIFIED_SKUS) {
-    if (!sku.imageUrl) continue;
-    const filename = path.basename(sku.imageUrl);
+  // Read the live catalogue from Supabase (never from hard-coded data).
+  const { data: skuRows, error: skuErr } = await sb
+    .from('verified_skus')
+    .select('id, image_url');
+  if (skuErr) throw new Error(`Failed reading verified_skus: ${skuErr.message}`);
+  for (const sku of skuRows ?? []) {
+    const imageUrl = String(sku.image_url || '');
+    // Only rewrite rows that still point at a bundled local asset.
+    if (!imageUrl.startsWith('/src/assets/images/')) continue;
+    const filename = path.basename(imageUrl);
     const publicUrl = getStoragePublicUrl('product-assets', filename);
     if (!publicUrl) continue;
     const { error } = await sb

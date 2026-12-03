@@ -11,7 +11,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { LIVE_LOOKUP_BARCODES, PASSPORT_SCAN_IMAGE } from '../data/verifeastData';
+import { PASSPORT_SCAN_IMAGE } from '../data/verifeastData';
 import type {
   DatasetSyncStatus,
   ExternalCatalogRecord,
@@ -22,8 +22,15 @@ import type {
 import { ApothecaryImage } from './BatchQrCode';
 import { VerdictText } from './VerdictText';
 
+export interface PassportQuickLookup {
+  label: string;
+  barcode: string;
+}
+
 interface PantryPassportSectionProps {
   datasetSyncStatus?: DatasetSyncStatus[];
+  /** Quick lookups derived from the live registry (never hard-coded). */
+  quickLookups?: PassportQuickLookup[];
   onSaveToPantry: (result: ScanAnalysisResult) => Promise<void>;
   onSelectSku: (sku: VerifiedSku) => void;
   onViewLabReport: (report: LabReportRecord, altSku?: VerifiedSku) => void;
@@ -31,6 +38,7 @@ interface PantryPassportSectionProps {
 
 export function PantryPassportSection({
   datasetSyncStatus = [],
+  quickLookups = [],
   onSaveToPantry,
   onSelectSku,
   onViewLabReport,
@@ -470,11 +478,12 @@ export function PantryPassportSection({
               </div>
             )}
 
+            {quickLookups.length > 0 && (
             <div className="pt-3 border-t border-[#DFDAD0] space-y-1.5">
               <p className="text-xs font-medium text-[#5C645E]">
                 Instant test lookups (DB + Live API)
               </p>
-              {LIVE_LOOKUP_BARCODES.map((sample) => (
+              {quickLookups.map((sample) => (
                 <button
                   key={sample.barcode}
                   type="button"
@@ -494,6 +503,7 @@ export function PantryPassportSection({
                 </button>
               ))}
             </div>
+            )}
           </div>
         </div>
 

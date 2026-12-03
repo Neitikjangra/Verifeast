@@ -51,8 +51,7 @@ India's neutral food safety referee — inspect kitchen staples against independ
 │   ├── db.ts                         # Local SQLite fallback & seed bootstrap
 │   ├── liveDatasets.ts               # Live Open Food Facts, openFDA & retail catalog sync
 │   ├── repository.ts                 # Supabase-first DB, Auth, Storage & stateless operator layer
-│   ├── supabaseClient.ts             # Server-side Supabase Admin & Auth clients (HTTPS/SSRF guarded)
-│   └── supabaseStore.ts              # Boot hydration & registry sync helpers
+│   └── supabaseClient.ts             # Server-side Supabase Admin & Auth clients (HTTPS/SSRF guarded)
 ├── supabase/
 │   ├── schema.sql                    # Combined idempotent 16-table DDL + RLS + Storage setup
 │   └── migrations/

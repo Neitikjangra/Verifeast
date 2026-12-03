@@ -46,6 +46,7 @@ import {
   repoDeletePantryItem,
   repoDeletePaymentMethod,
   repoFindExternalCatalogMatch,
+  repoFindOrderByPaymentRef,
   repoGetGrievanceDeskConfig,
   repoGetLiveTableCounts,
   repoGetOperatorPasscodeHash,
@@ -75,6 +76,7 @@ import {
   repoPublishLabReport,
   repoRegisterCustomer,
   repoRequestPasswordReset,
+  repoRefreshCustomerSession,
   repoResolveUserIdFromBearer,
   repoSaveLiveFssaiAlerts,
   repoSearchExternalCatalog,
@@ -167,18 +169,103 @@ async function fetchOffTrendMetadata(barcode: string) {
 }
 
 function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     throw new Error('GEMINI_API_KEY is not configured in server secrets.');
   }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
+  return new GoogleGenAI({ apiKey });
+}
+
+export function isGeminiConfigured(): boolean {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  return Boolean(apiKey && apiKey !== 'MY_GEMINI_API_KEY');
+}
+
+/**
+ * Model candidates, in order. GEMINI_MODEL (comma-separated, env) wins. Google's
+ * free/paid quotas are tracked per model, so when one model is overloaded (503),
+ * rate-limited (429) or retired (404) we fall through to the next one instead of
+ * silently dropping the AI result.
+ */
+function geminiModelCandidates(): string[] {
+  const fromEnv = (process.env.GEMINI_MODEL || '')
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean);
+  return Array.from(
+    new Set([
+      ...fromEnv,
+      'gemini-3.8-flash',
+      'gemini-4-hydrogen',
+      'gemini-3.5-flash',
+      'gemini-3.5-flash-lite',
+    ])
+  );
+}
+
+let lastGoodGeminiModel: string | null = null;
+
+function isRetryableGeminiError(err: unknown): boolean {
+  const e = err as { status?: number; code?: number; message?: string };
+  const status = e?.status ?? e?.code;
+  const msg = String(e?.message || '');
+  return (
+    status === 404 ||
+    status === 429 ||
+    status === 503 ||
+    /NOT_FOUND|RESOURCE_EXHAUSTED|UNAVAILABLE|"code":s*(404|429|503)|not found for API version|is not supported for generateContent/i.test(
+      msg
+    )
+  );
+}
+
+type GeminiRequest = Omit<Parameters<GoogleGenAI['models']['generateContent']>[0], 'model'>;
+
+async function generateGeminiContent(request: GeminiRequest) {
+  const ai = getGeminiClient();
+  const ordered = geminiModelCandidates();
+  const candidates = lastGoodGeminiModel
+    ? [lastGoodGeminiModel, ...ordered.filter((m) => m !== lastGoodGeminiModel)]
+    : ordered;
+  let lastErr: unknown;
+  for (const model of candidates) {
+    try {
+      const response = await ai.models.generateContent({ ...request, model });
+      lastGoodGeminiModel = model;
+      return response;
+    } catch (err) {
+      lastErr = err;
+      if (!isRetryableGeminiError(err)) break;
+      console.warn(
+        `Gemini model "${model}" unavailable (${String((err as Error)?.message).slice(0, 120)}); trying next.`
+      );
+    }
+  }
+  console.error('Gemini request failed:', String((lastErr as Error)?.message ?? lastErr).slice(0, 300));
+  throw lastErr instanceof Error ? lastErr : new Error('Gemini request failed.');
+}
+
+function getRazorpayCredentials(): { keyId: string; keySecret: string } | null {
+  const keyId = process.env.RAZORPAY_KEY_ID?.trim();
+  const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
+  return keyId && keySecret ? { keyId, keySecret } : null;
+}
+
+function razorpayAuthHeader(creds: { keyId: string; keySecret: string }): string {
+  return `Basic ${Buffer.from(`${creds.keyId}:${creds.keySecret}`).toString('base64')}`;
+}
+
+const DATASET_SYNC_MIN_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const FSSAI_SYNC_MIN_INTERVAL_MS = 30 * 60 * 1000;
+const lastSyncAt = new Map<string, number>();
+
+/** Per-instance throttle so anonymous visitors can't trigger unlimited paid/bulk syncs. */
+function claimSyncSlot(key: string, minIntervalMs: number): boolean {
+  const now = Date.now();
+  const last = lastSyncAt.get(key) ?? 0;
+  if (now - last < minIntervalMs) return false;
+  lastSyncAt.set(key, now);
+  return true;
 }
 
 function normalizeStr(val: string | undefined): string {
@@ -246,6 +333,8 @@ function isOperatorAuthorized(req: Request): boolean {
 }
 
 const SESSION_COOKIE_NAME = 'vf_session';
+const REFRESH_COOKIE_NAME = 'vf_refresh';
+const SESSION_COOKIE_MAX_AGE = 30 * 24 * 3600;
 
 function parseCookies(cookieHeader: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
@@ -291,46 +380,71 @@ function isSameOriginMutation(req: Request): boolean {
   }
 }
 
-function setSessionCookie(req: Request, res: Response, token: string): void {
+function setSessionCookie(
+  req: Request,
+  res: Response,
+  session: { token: string; refreshToken?: string }
+): void {
   const https = isRequestHttps(req);
-  const parts = [
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
-    'Path=/',
-    'HttpOnly',
-    'Max-Age=3600',
-    https ? 'SameSite=None' : 'SameSite=Lax',
+  const base = ['HttpOnly', 'SameSite=Lax', ...(https ? ['Secure'] : [])];
+  const cookies = [
+    [
+      `${SESSION_COOKIE_NAME}=${encodeURIComponent(session.token)}`,
+      'Path=/',
+      `Max-Age=${SESSION_COOKIE_MAX_AGE}`,
+      ...base,
+    ].join('; '),
   ];
-  if (https) {
-    parts.push('Secure', 'Partitioned');
+  if (session.refreshToken) {
+    cookies.push(
+      [
+        `${REFRESH_COOKIE_NAME}=${encodeURIComponent(session.refreshToken)}`,
+        'Path=/api',
+        `Max-Age=${SESSION_COOKIE_MAX_AGE}`,
+        ...base,
+      ].join('; ')
+    );
   }
-  res.setHeader('Set-Cookie', parts.join('; '));
+  res.setHeader('Set-Cookie', cookies);
 }
 
 function clearSessionCookie(req: Request, res: Response): void {
   const https = isRequestHttps(req);
-  const parts = [
-    `${SESSION_COOKIE_NAME}=`,
-    'Path=/',
-    'HttpOnly',
-    'Max-Age=0',
-    https ? 'SameSite=None' : 'SameSite=Lax',
-  ];
-  if (https) {
-    parts.push('Secure', 'Partitioned');
-  }
-  res.setHeader('Set-Cookie', parts.join('; '));
+  const base = ['HttpOnly', 'SameSite=Lax', 'Max-Age=0', ...(https ? ['Secure'] : [])];
+  res.setHeader('Set-Cookie', [
+    [`${SESSION_COOKIE_NAME}=`, 'Path=/', ...base].join('; '),
+    [`${REFRESH_COOKIE_NAME}=`, 'Path=/api', ...base].join('; '),
+  ]);
 }
 
-async function resolveRequestUserId(req: Request): Promise<string | null> {
+/**
+ * Resolves the signed-in customer. Order: explicit Bearer token → session cookie
+ * → transparent refresh with the HttpOnly refresh cookie (Supabase access tokens
+ * expire after ~1 hour; without this, customers were silently signed out).
+ */
+async function resolveRequestUserId(req: Request, res?: Response): Promise<string | null> {
   if (req.headers.authorization?.startsWith('Bearer ')) {
-    return repoResolveUserIdFromBearer(req.headers.authorization);
+    const fromBearer = await repoResolveUserIdFromBearer(req.headers.authorization);
+    if (fromBearer) return fromBearer;
+  }
+  if (!isSameOriginMutation(req)) {
+    return null;
   }
   const cookies = parseCookies(req.headers.cookie);
   const sessionToken = cookies[SESSION_COOKIE_NAME];
-  if (!sessionToken || !isSameOriginMutation(req)) {
-    return null;
+  if (sessionToken) {
+    const fromCookie = await repoResolveUserIdFromBearer(`Bearer ${sessionToken}`);
+    if (fromCookie) return fromCookie;
   }
-  return repoResolveUserIdFromBearer(`Bearer ${sessionToken}`);
+  const refreshToken = cookies[REFRESH_COOKIE_NAME];
+  if (refreshToken && res && !res.headersSent) {
+    const refreshed = await repoRefreshCustomerSession(refreshToken);
+    if (refreshed) {
+      setSessionCookie(req, res, refreshed);
+      return refreshed.userId;
+    }
+  }
+  return null;
 }
 
 async function fetchOpenFoodFacts(
@@ -442,13 +556,11 @@ async function runAiIngredientAudit(
   ingredientsText?: string
 ): Promise<AiIngredientAudit | undefined> {
   try {
-    const ai = getGeminiClient();
     const prompt = ingredientsText
       ? `Analyze these food product ingredients for ${brandName} ${productName} (${category}): "${ingredientsText}". Identify any artificial colors, refined palm/seed oils, inverted sugar syrups, preservatives, or Indian FSSAI adulteration risks common to this category.`
       : `Evaluate Indian retail food safety and common adulteration risks for ${brandName} ${productName} (${category}).`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+    const response = await generateGeminiContent({
       contents: prompt,
       config: {
         systemInstruction:
@@ -505,14 +617,12 @@ async function fetchLiveSafetyGrounding(
   barcode?: string
 ): Promise<{ summary?: string; sources?: GroundedWebSource[] }> {
   try {
-    const ai = getGeminiClient();
     const queryLabel = [brandName, productName, barcode]
       .filter((v) => v && v !== 'Not visible' && v !== 'Unknown Brand')
       .join(' ');
     if (!queryLabel.trim()) return {};
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+    const response = await generateGeminiContent({
       contents: `Check if there are any recent FSSAI notices, food safety recalls, independent lab test reports, or consumer adulteration alerts in India for: "${queryLabel}". Respond in 2 concise plain-English sentences noting whether any verified recall or lab report exists publicly.`,
       config: {
         tools: [{ googleSearch: {} }],
@@ -764,20 +874,37 @@ export async function createVerifeastApp(options?: {
   const serveStatic = options?.serveStatic ?? true;
 
   const app = express();
-  app.use(express.json({ limit: '10mb' }));
+  app.use(
+    express.json({
+      limit: '10mb',
+      // Keep the exact bytes so Razorpay webhook HMAC signatures can be verified.
+      verify: (req, _res, buf) => {
+        (req as Request & { rawBody?: Buffer }).rawBody = buf;
+      },
+    })
+  );
 
   app.get('/api/health', (_req, res) => {
     res.json({
       status: 'ok',
       database: isSupabaseAdminConfigured() ? 'supabase' : 'sqlite',
       runtime: process.env.VERCEL ? 'vercel-serverless' : 'node-server',
+      integrations: {
+        gemini: isGeminiConfigured(),
+        razorpay: Boolean(getRazorpayCredentials()),
+        operatorPasscode: Boolean(process.env.ADMIN_PASSCODE?.trim()),
+        browserRealtime: Boolean(
+          (process.env.VITE_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL) &&
+            (process.env.VITE_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
+        ),
+      },
       timestamp: new Date().toISOString(),
     });
   });
 
   app.get('/api/bootstrap', async (req, res) => {
     try {
-      const userId = await resolveRequestUserId(req);
+      const userId = await resolveRequestUserId(req, res);
       res.json(await buildUserBootstrapPayload(userId, req));
     } catch (error) {
       console.error('Bootstrap error:', error);
@@ -796,8 +923,17 @@ export async function createVerifeastApp(options?: {
     }
   });
 
-  app.post('/api/datasets/sync', async (_req, res) => {
+  app.post('/api/datasets/sync', async (req, res) => {
     try {
+      // Public callers share one refresh per window; operators can force a sync.
+      if (!isOperatorAuthorized(req) && !claimSyncSlot('datasets', DATASET_SYNC_MIN_INTERVAL_MS)) {
+        res.json({
+          externalRecalls: await repoListExternalRecalls(50),
+          datasetSyncStatus: await repoListDatasetSyncStatus(),
+          throttled: true,
+        });
+        return;
+      }
       if (isSupabaseAdminConfigured()) {
         await syncAllExternalDatasetsToSupabase({ force: true });
       } else {
@@ -834,7 +970,7 @@ export async function createVerifeastApp(options?: {
       }
 
       const normalizedPin = /^[1-9]\d{5}$/.test(cleanPin) ? cleanPin : '560038';
-      const { userId, token } = await repoRegisterCustomer({
+      const session = await repoRegisterCustomer({
         fullName: cleanName,
         email: cleanEmail,
         phone: cleanPhone,
@@ -843,10 +979,10 @@ export async function createVerifeastApp(options?: {
         defaultAddress: cleanAddr,
       });
 
-      setSessionCookie(req, res, token);
+      setSessionCookie(req, res, session);
       res.status(201).json({
-        token,
-        ...(await buildUserBootstrapPayload(userId, req)),
+        token: session.token,
+        ...(await buildUserBootstrapPayload(session.userId, req)),
       });
     } catch (error) {
       const err = error as { statusCode?: number; message?: string };
@@ -870,15 +1006,15 @@ export async function createVerifeastApp(options?: {
         return;
       }
 
-      const { userId, token } = await repoLoginCustomer({
+      const session = await repoLoginCustomer({
         email: cleanEmail,
         password: cleanPass,
       });
 
-      setSessionCookie(req, res, token);
+      setSessionCookie(req, res, session);
       res.json({
-        token,
-        ...(await buildUserBootstrapPayload(userId, req)),
+        token: session.token,
+        ...(await buildUserBootstrapPayload(session.userId, req)),
       });
     } catch (error) {
       const err = error as { statusCode?: number; message?: string };
@@ -923,7 +1059,7 @@ export async function createVerifeastApp(options?: {
 
   app.patch('/api/profile', async (req, res) => {
     try {
-      const userId = await resolveRequestUserId(req);
+      const userId = await resolveRequestUserId(req, res);
       if (!userId) {
         res.status(401).json({ error: 'Sign in to update your profile.' });
         return;
@@ -971,7 +1107,7 @@ export async function createVerifeastApp(options?: {
   /* ---------- Payment Methods ---------- */
   app.post('/api/payment-methods', async (req, res) => {
     try {
-      const userId = await resolveRequestUserId(req);
+      const userId = await resolveRequestUserId(req, res);
       if (!userId) {
         res.status(401).json({ error: 'Sign in to manage payment methods.' });
         return;
@@ -1029,7 +1165,7 @@ export async function createVerifeastApp(options?: {
   });
 
   app.patch('/api/payment-methods/:id/default', async (req, res) => {
-    const userId = await resolveRequestUserId(req);
+    const userId = await resolveRequestUserId(req, res);
     if (!userId) {
       res.status(401).json({ error: 'Sign in required.' });
       return;
@@ -1040,7 +1176,7 @@ export async function createVerifeastApp(options?: {
   });
 
   app.delete('/api/payment-methods/:id', async (req, res) => {
-    const userId = await resolveRequestUserId(req);
+    const userId = await resolveRequestUserId(req, res);
     if (!userId) {
       res.status(401).json({ error: 'Sign in required.' });
       return;
@@ -1052,44 +1188,59 @@ export async function createVerifeastApp(options?: {
 
   /* ---------- QR Verification, Live Reports & Batch Safety Trend ---------- */
   app.get('/api/verify/:code', async (req, res) => {
-    const code = sanitizeText(req.params.code, 60).toLowerCase();
-    const [skus, reports, recalls] = await Promise.all([
-      repoListVerifiedSkus(),
-      repoListLabReports(),
-      repoListRecalls(),
-    ]);
+    try {
+      const code = sanitizeText(req.params.code, 80).toLowerCase();
+      if (!code) {
+        res.status(400).json({ error: 'Verification code required.' });
+        return;
+      }
+      const [skus, reports, recalls, failWall] = await Promise.all([
+        repoListVerifiedSkus(),
+        repoListLabReports(),
+        repoListRecalls(),
+        repoListFailWall(),
+      ]);
 
-    const matchedReport = reports.find(
-      (r) =>
-        r.reportId.toLowerCase() === code ||
-        r.batchSampled.toLowerCase() === code ||
-        r.barcode === code
-    );
+      // Exact identifiers first (unique per record), then batch / barcode codes.
+      const failMatch = failWall.find((f) => f.id.toLowerCase() === code);
+      const matchedReport =
+        reports.find((r) => r.reportId.toLowerCase() === code) ||
+        (failMatch && reports.find((r) => r.reportId === failMatch.reportId)) ||
+        reports.find((r) => r.batchSampled.toLowerCase() === code) ||
+        reports.find((r) => r.barcode === code);
 
-    const matchedSku = skus.find(
-      (s) =>
-        s.activeBatchId.toLowerCase() === code ||
-        s.qrVerificationHash.toLowerCase() === code ||
-        s.reportId.toLowerCase() === code ||
-        s.barcode === code ||
-        s.id.toLowerCase() === code ||
-        (matchedReport?.verifeastSkuId && s.id === matchedReport.verifeastSkuId) ||
-        (matchedReport?.barcode && s.barcode === matchedReport.barcode)
-    );
+      const matchedSku =
+        skus.find(
+          (s) =>
+            s.id.toLowerCase() === code ||
+            s.qrVerificationHash.toLowerCase() === code ||
+            s.activeBatchId.toLowerCase() === code
+        ) ||
+        skus.find((s) => s.reportId.toLowerCase() === code || s.barcode === code) ||
+        (matchedReport?.verifeastSkuId
+          ? skus.find((s) => s.id === matchedReport.verifeastSkuId)
+          : undefined) ||
+        (matchedReport?.barcode
+          ? skus.find((s) => s.barcode === matchedReport.barcode)
+          : undefined);
 
-    const matchedRecall = recalls.find(
-      (rec) =>
-        rec.batchId.toLowerCase() === code ||
-        rec.recallId.toLowerCase() === code ||
-        (rec.barcode && rec.barcode === code)
-    );
+      const matchedRecall =
+        recalls.find((rec) => rec.recallId.toLowerCase() === code) ||
+        recalls.find(
+          (rec) =>
+            rec.batchId.toLowerCase() === code || (rec.barcode && rec.barcode === code)
+        );
 
-    if (!matchedSku && !matchedReport && !matchedRecall) {
-      res.status(404).json({ error: 'Batch or QR certificate not found.' });
-      return;
+      if (!matchedSku && !matchedReport && !matchedRecall) {
+        res.status(404).json({ error: 'Batch or QR certificate not found.' });
+        return;
+      }
+
+      res.json({ matchedSku, matchedReport, matchedRecall });
+    } catch (error) {
+      console.error('Verify error:', error);
+      res.status(500).json({ error: 'Unable to verify this code right now.' });
     }
-
-    res.json({ matchedSku, matchedReport, matchedRecall });
   });
 
   app.get('/api/reports/:reportId/live', async (req, res) => {
@@ -1897,7 +2048,6 @@ export async function createVerifeastApp(options?: {
           const scored = scoreLiveOpenFoodFactsRecord({
             recallAlerts: 0,
             novaGroup: cat.novaGroup,
-            completenessPct: cat.ingredientsText ? 65 : 42,
             passedDeclaredChecksRatio: 1,
           });
           contextPoints.push({
@@ -1971,10 +2121,7 @@ export async function createVerifeastApp(options?: {
           match[1] === 'image/jpg' ? 'image/jpeg' : match[1],
           match[2]
         );
-
-        const ai = getGeminiClient();
-        const response = await ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
+        const response = await generateGeminiContent({
           contents: {
             parts: [
               {
@@ -2304,11 +2451,13 @@ export async function createVerifeastApp(options?: {
     }
   });
 
-  app.post('/api/failwall/sync-live', async (_req, res) => {
+  app.post('/api/failwall/sync-live', async (req, res) => {
     try {
-      const ai = getGeminiClient();
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      if (!isOperatorAuthorized(req) && !claimSyncSlot('fssai', FSSAI_SYNC_MIN_INTERVAL_MS)) {
+        res.json({ liveAlerts: await repoListLiveFssaiAlerts(), throttled: true });
+        return;
+      }
+      const response = await generateGeminiContent({
         contents:
           'Find 4 recent documented Indian FSSAI or state FDA food safety enforcement actions, product recalls, or laboratory adulteration findings in India involving spices, edible oils, jaggery, millet, or dairy staples. Return concise JSON array items with: title, category (one of: Spices, Cold-Pressed Oils, Dairy & Pantry), summary (max 25 words), adulterantOrIssue, publishedDate.',
         config: {
@@ -2385,7 +2534,7 @@ export async function createVerifeastApp(options?: {
   /* ---------- Pantry, Checkout, Razorpay & Subscriptions ---------- */
   app.post('/api/pantry', async (req, res) => {
     try {
-      const userId = await resolveRequestUserId(req);
+      const userId = await resolveRequestUserId(req, res);
       if (!userId) {
         res.status(401).json({ error: 'Sign in on the Profile tab to save jars.' });
         return;
@@ -2459,7 +2608,7 @@ export async function createVerifeastApp(options?: {
   });
 
   app.delete('/api/pantry/:id', async (req, res) => {
-    const userId = await resolveRequestUserId(req);
+    const userId = await resolveRequestUserId(req, res);
     if (!userId) {
       res.status(401).json({ error: 'Sign in required.' });
       return;
@@ -2471,44 +2620,46 @@ export async function createVerifeastApp(options?: {
 
   app.post('/api/payments/create-order', async (req, res) => {
     try {
-      const userId = await resolveRequestUserId(req);
+      const userId = await resolveRequestUserId(req, res);
       if (!userId) {
         res.status(401).json({ error: 'Sign in to initialize checkout.' });
         return;
       }
-      const { amountInr } = req.body as { amountInr?: number };
-      const paise = Math.max(Math.round(Number(amountInr) || 0) * 100, 100);
-      const keyId = process.env.RAZORPAY_KEY_ID;
-      const keySecret = process.env.RAZORPAY_KEY_SECRET;
-
-      if (keyId && keySecret) {
-        const basic = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
-        const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
-          method: 'POST',
-          headers: {
-            Authorization: `Basic ${basic}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            amount: paise,
-            currency: 'INR',
-            receipt: `vf_rcpt_${Date.now()}`,
-          }),
+      const creds = getRazorpayCredentials();
+      if (!creds) {
+        res.status(503).json({
+          error:
+            'Online payments are not enabled yet. Please choose Cash on Delivery.',
         });
-        const data = (await rzpRes.json()) as { id?: string };
-        if (!rzpRes.ok || !data.id) {
-          res.status(502).json({ error: 'Razorpay order creation failed.' });
-          return;
-        }
-        res.json({ mode: 'razorpay', keyId, razorpayOrderId: data.id, amount: paise });
+        return;
+      }
+      const { amountInr } = req.body as { amountInr?: number };
+      const paise = Math.round(Number(amountInr) || 0) * 100;
+      if (paise < 100) {
+        res.status(400).json({ error: 'Invalid order amount.' });
         return;
       }
 
-      res.json({
-        mode: 'direct',
-        intentId: `pay_int_${Date.now()}`,
-        amount: paise,
+      const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
+        method: 'POST',
+        headers: {
+          Authorization: razorpayAuthHeader(creds),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          amount: paise,
+          currency: 'INR',
+          receipt: `vf_${crypto.randomBytes(8).toString('hex')}`,
+          notes: { verifeast_user: userId },
+        }),
+        signal: AbortSignal.timeout(10000),
       });
+      const data = (await rzpRes.json()) as { id?: string };
+      if (!rzpRes.ok || !data.id) {
+        res.status(502).json({ error: 'Razorpay order creation failed.' });
+        return;
+      }
+      res.json({ mode: 'razorpay', keyId: creds.keyId, razorpayOrderId: data.id, amount: paise });
     } catch (error) {
       console.error('Create payment order error:', error);
       res.status(500).json({ error: 'Unable to initialize payment.' });
@@ -2527,7 +2678,8 @@ export async function createVerifeastApp(options?: {
       res.status(401).json({ error: 'Missing Razorpay webhook signature.' });
       return;
     }
-    const rawBody = JSON.stringify(req.body ?? {});
+    const rawBody =
+      (req as Request & { rawBody?: Buffer }).rawBody ?? Buffer.from('');
     const expected = crypto
       .createHmac('sha256', webhookSecret)
       .update(rawBody)
@@ -2543,7 +2695,7 @@ export async function createVerifeastApp(options?: {
 
   app.post('/api/orders', async (req, res) => {
     try {
-      const userId = await resolveRequestUserId(req);
+      const userId = await resolveRequestUserId(req, res);
       if (!userId) {
         res.status(401).json({ error: 'Sign in in Profile to complete checkout.' });
         return;
@@ -2579,26 +2731,37 @@ export async function createVerifeastApp(options?: {
         return;
       }
 
-      const validMethod: OrderRecord['paymentMethod'] =
-        paymentMethod === 'Card' ||
-        paymentMethod === 'COD' ||
-        paymentMethod === 'Razorpay'
-          ? paymentMethod
-          : 'UPI';
+      // Only Cash on Delivery may be placed without a verified gateway payment.
+      // Any other method must carry a Razorpay payment whose signature, amount
+      // and status are verified server-side below.
+      const isCod = paymentMethod === 'COD' && !razorpay;
+      const validMethod: OrderRecord['paymentMethod'] = isCod ? 'COD' : 'Razorpay';
+      const rzpCreds = getRazorpayCredentials();
 
-      if (process.env.RAZORPAY_KEY_SECRET && (validMethod === 'Razorpay' || razorpay)) {
+      if (!isCod) {
+        if (!rzpCreds) {
+          res.status(400).json({
+            error:
+              'Online payments are not enabled yet. Please choose Cash on Delivery.',
+          });
+          return;
+        }
         if (!razorpay?.orderId || !razorpay?.paymentId || !razorpay?.signature) {
           res.status(400).json({ error: 'Missing Razorpay payment signature payload.' });
           return;
         }
         const expectedSig = crypto
-          .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+          .createHmac('sha256', rzpCreds.keySecret)
           .update(`${razorpay.orderId}|${razorpay.paymentId}`)
           .digest('hex');
         const sigBuf = Buffer.from(String(razorpay.signature || ''));
         const expBuf = Buffer.from(expectedSig);
         if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
           res.status(400).json({ error: 'Payment signature verification failed.' });
+          return;
+        }
+        if (await repoFindOrderByPaymentRef(razorpay.paymentId)) {
+          res.status(409).json({ error: 'This payment has already been used for an order.' });
           return;
         }
       }
@@ -2641,13 +2804,51 @@ export async function createVerifeastApp(options?: {
 
       const deliveryFeeInr = subtotalInr >= 999 ? 0 : 49;
       const totalInr = subtotalInr + deliveryFeeInr;
+
+      if (!isCod && rzpCreds && razorpay) {
+        // Confirm with Razorpay that this payment really captured the server-computed total.
+        const payRes = await fetch(
+          `https://api.razorpay.com/v1/payments/${encodeURIComponent(razorpay.paymentId)}`,
+          {
+            headers: { Authorization: razorpayAuthHeader(rzpCreds) },
+            signal: AbortSignal.timeout(10000),
+          }
+        );
+        const payment = (await payRes.json().catch(() => ({}))) as {
+          amount?: number;
+          currency?: string;
+          status?: string;
+          order_id?: string;
+        };
+        if (
+          !payRes.ok ||
+          payment.order_id !== razorpay.orderId ||
+          payment.currency !== 'INR' ||
+          payment.amount !== totalInr * 100 ||
+          (payment.status !== 'captured' && payment.status !== 'authorized')
+        ) {
+          console.error('Razorpay payment mismatch', {
+            ok: payRes.ok,
+            status: payment.status,
+            amount: payment.amount,
+            expected: totalInr * 100,
+          });
+          res.status(400).json({
+            error:
+              'Payment could not be confirmed for the full order amount. If you were charged, it will be refunded automatically by Razorpay.',
+          });
+          return;
+        }
+      }
+
       const neighbourhood = INDIA_PINCODE_HUBS[pin] ?? `India Pincode ${pin}`;
-      const paymentRef =
-        razorpay?.paymentId ||
-        `TXN-VF-${crypto.randomInt(100000, 999999)}`;
+      const paymentRef = isCod ? undefined : razorpay?.paymentId;
 
       const order: OrderRecord = {
-        orderId: `VF-ORD-${crypto.randomInt(1050, 9950)}`,
+        orderId: `VF-ORD-${Date.now().toString(36).toUpperCase()}-${crypto
+          .randomBytes(3)
+          .toString('hex')
+          .toUpperCase()}`,
         items: snapshots,
         subtotalInr,
         deliveryFeeInr,
@@ -2667,12 +2868,12 @@ export async function createVerifeastApp(options?: {
       const [orders, transactions, existingSubs, savedMethods] = await Promise.all([
         repoInsertOrder(userId, order),
         repoInsertTransaction(userId, {
-          txId: `tx-${Date.now()}`,
+          txId: `tx-${crypto.randomUUID()}`,
           kind: 'Order Payment',
           amountInr: totalInr,
           direction: 'Debit',
           methodLabel: validMethod,
-          gatewayRef: paymentRef,
+          gatewayRef: paymentRef ?? 'Cash on Delivery',
           status: validMethod === 'COD' ? 'Pending Delivery' : 'Settled',
           createdAt: new Date().toISOString(),
         }),
@@ -2752,7 +2953,7 @@ export async function createVerifeastApp(options?: {
 
   app.patch('/api/subscriptions/:id', async (req, res) => {
     try {
-      const userId = await resolveRequestUserId(req);
+      const userId = await resolveRequestUserId(req, res);
       if (!userId) {
         res.status(401).json({ error: 'Sign in required.' });
         return;
@@ -2817,22 +3018,26 @@ export async function createVerifeastApp(options?: {
 
   app.post('/api/recalls/claim', async (req, res) => {
     try {
-      const userId = await resolveRequestUserId(req);
+      const userId = await resolveRequestUserId(req, res);
       if (!userId) {
         res.status(401).json({ error: 'Sign in required.' });
         return;
       }
       const { pantryItemId } = req.body as { pantryItemId?: string };
       const id = sanitizeText(pantryItemId, 60);
-      const [pantryList, recallsList, paymentMethods] = await Promise.all([
+      const [pantryList, recallsList, orders] = await Promise.all([
         repoListPantryItems(userId),
         repoListRecalls(),
-        repoListPaymentMethods(userId),
+        repoListOrders(userId),
       ]);
 
       const item = pantryList.find((p) => p.pantryItemId === id);
       if (!item) {
         res.status(404).json({ error: 'Pantry jar not found.' });
+        return;
+      }
+      if (item.recallRefundClaimed) {
+        res.status(409).json({ error: 'A refund has already been claimed for this jar.' });
         return;
       }
 
@@ -2846,19 +3051,82 @@ export async function createVerifeastApp(options?: {
         return;
       }
 
-      const ref = `RFD-VF-${crypto.randomInt(10000, 99999)}`;
-      const defaultMethod = paymentMethods.find((m) => m.isDefault);
+      // Find the real Verifeast order line for this jar (only orders paid through
+      // Razorpay can be refunded automatically; everything else goes to review).
+      let paidLine: { order: OrderRecord; lineTotal: number } | undefined;
+      for (const order of orders) {
+        const line = order.items.find(
+          (l) =>
+            (item.matchedSkuId && l.skuId === item.matchedSkuId) &&
+            l.batchId.toLowerCase() === item.batchId.toLowerCase()
+        );
+        if (line) {
+          paidLine = { order, lineTotal: line.unitPriceInr * line.quantity };
+          break;
+        }
+      }
+
+      const rzpCreds = getRazorpayCredentials();
+      let refundRef = `RFD-REQ-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      let refundAmountInr = paidLine
+        ? Math.min(recall.refundAmountInr, paidLine.lineTotal)
+        : recall.refundAmountInr;
+      let txStatus = 'Pending Review';
+      let message = `Refund claim of ₹${refundAmountInr} submitted for review (ref ${refundRef}).`;
+
+      if (
+        rzpCreds &&
+        paidLine &&
+        paidLine.order.paymentMethod === 'Razorpay' &&
+        paidLine.order.paymentRef?.startsWith('pay_')
+      ) {
+        const refundRes = await fetch(
+          `https://api.razorpay.com/v1/payments/${encodeURIComponent(
+            paidLine.order.paymentRef
+          )}/refund`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: razorpayAuthHeader(rzpCreds),
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              amount: refundAmountInr * 100,
+              notes: { recall_id: recall.recallId, pantry_item_id: item.pantryItemId },
+            }),
+            signal: AbortSignal.timeout(10000),
+          }
+        );
+        const refund = (await refundRes.json().catch(() => ({}))) as {
+          id?: string;
+          status?: string;
+          amount?: number;
+          error?: { description?: string };
+        };
+        if (!refundRes.ok || !refund.id) {
+          res.status(502).json({
+            error:
+              refund.error?.description ||
+              'Razorpay could not process the refund right now. Please try again.',
+          });
+          return;
+        }
+        refundRef = refund.id;
+        refundAmountInr = Math.round((refund.amount ?? refundAmountInr * 100) / 100);
+        txStatus = refund.status === 'processed' ? 'Credited' : 'Refund Initiated';
+        message = `Refund of ₹${refundAmountInr} issued to your original payment method (ref ${refundRef}).`;
+      }
+
       const [pantry, transactions] = await Promise.all([
-        repoMarkPantryRecallClaimed(userId, id, ref),
+        repoMarkPantryRecallClaimed(userId, id, refundRef),
         repoInsertTransaction(userId, {
-          txId: `tx-${Date.now()}`,
+          txId: `tx-${crypto.randomUUID()}`,
           kind: 'Recall Auto-Refund',
-          amountInr: recall.refundAmountInr,
+          amountInr: refundAmountInr,
           direction: 'Credit',
-          methodLabel:
-            defaultMethod?.upiId || defaultMethod?.label || 'Original UPI',
-          gatewayRef: ref,
-          status: 'Credited',
+          methodLabel: paidLine ? paidLine.order.paymentMethod : 'Manual Review',
+          gatewayRef: refundRef,
+          status: txStatus,
           createdAt: new Date().toISOString(),
         }),
       ]);
@@ -2866,12 +3134,14 @@ export async function createVerifeastApp(options?: {
       res.json({
         pantry,
         transactions,
-        refundAmountInr: recall.refundAmountInr,
-        refundRef: ref,
+        refundAmountInr,
+        refundRef,
+        refundStatus: txStatus,
+        message,
       });
     } catch (error) {
       console.error('Recall claim error:', error);
-      res.status(500).json({ error: 'Could not process automatic refund.' });
+      res.status(500).json({ error: 'Could not process refund claim.' });
     }
   });
 
@@ -2895,6 +3165,13 @@ export async function createVerifeastApp(options?: {
 
   app.post('/api/operator/claim', async (req, res) => {
     try {
+      if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
+        res.status(403).json({
+          error:
+            'Operator passcode must be configured as the ADMIN_PASSCODE environment variable in production.',
+        });
+        return;
+      }
       const envPass = process.env.ADMIN_PASSCODE?.trim();
       const existingHash = await repoGetOperatorPasscodeHash();
 
@@ -2981,7 +3258,10 @@ export async function createVerifeastApp(options?: {
         return;
       }
 
-      const reportId = `NABL-${crypto.randomInt(10000, 99999)}`;
+      const reportId = `NABL-${Date.now().toString(36).toUpperCase()}-${crypto
+        .randomBytes(2)
+        .toString('hex')
+        .toUpperCase()}`;
       const testedDate = new Date().toLocaleDateString('en-GB', {
         day: '2-digit',
         month: 'short',
@@ -3008,11 +3288,33 @@ export async function createVerifeastApp(options?: {
         passed: verdict === 'Verified Pass',
       };
 
-      const nablLab =
-        sanitizeText(body.nablLab, 90) || 'Eurofins Analytical Services, Bengaluru';
-      const nablCertNo = sanitizeText(body.nablCertNo, 30) || 'NABL TC-5842';
+      const nablLab = sanitizeText(body.nablLab, 90);
+      const nablCertNo = sanitizeText(body.nablCertNo, 30);
+      if (!nablLab || !nablCertNo) {
+        res.status(400).json({
+          error: 'Enter the testing laboratory and its NABL certificate number from the actual report.',
+        });
+        return;
+      }
       const barcode =
         sanitizeText(body.barcode, 24).replace(/\D/g, '') || 'Not stamped';
+
+      // Product/batch uniqueness: one published report per (barcode or product) + batch.
+      const existingReports = await repoListLabReports();
+      const duplicate = existingReports.find(
+        (r) =>
+          r.batchSampled.toLowerCase() === batchId.toLowerCase() &&
+          (barcode !== 'Not stamped'
+            ? r.barcode === barcode
+            : r.brandName.toLowerCase() === brandName.toLowerCase() &&
+              r.productName.toLowerCase() === productName.toLowerCase())
+      );
+      if (duplicate) {
+        res.status(409).json({
+          error: `A report for this product batch already exists (${duplicate.reportId}).`,
+        });
+        return;
+      }
       const summaryFinding =
         sanitizeText(body.summaryFinding, 240) ||
         `${verdict} recorded by ${nablLab} for batch ${batchId}.`;
@@ -3089,16 +3391,19 @@ export async function createVerifeastApp(options?: {
         return;
       }
 
-      const recallId = `REC-${new Date().getFullYear()}-${crypto.randomInt(
-        100,
-        999
-      )}`;
+      const recallId = `REC-${new Date().getFullYear()}-${Date.now()
+        .toString(36)
+        .toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
       const issuedDate = new Date().toLocaleDateString('en-GB', {
         day: '2-digit',
         month: 'short',
         year: 'numeric',
       });
-      const amount = Math.max(Math.round(Number(refundAmountInr) || 495), 50);
+      const amount = Math.round(Number(refundAmountInr));
+      if (!Number.isFinite(amount) || amount < 1) {
+        res.status(400).json({ error: 'Enter the refund amount (₹) for this recall.' });
+        return;
+      }
 
       const recalls = await repoIssueRecall({
         recallId,
@@ -3113,7 +3418,7 @@ export async function createVerifeastApp(options?: {
         sourceAuthority: 'Verifeast Recall Radar Operator Notice',
       });
 
-      const userId = await resolveRequestUserId(req);
+      const userId = await resolveRequestUserId(req, res);
       res.status(201).json({
         recalls,
         pantry: userId ? await repoListPantryItems(userId) : [],
@@ -3127,7 +3432,7 @@ export async function createVerifeastApp(options?: {
   /* ---------- Consumer Complaints & Grievance Redressal ---------- */
   app.get('/api/complaints', async (req, res) => {
     try {
-      const userId = await resolveRequestUserId(req);
+      const userId = await resolveRequestUserId(req, res);
       const ticketId = sanitizeText(req.query.ticketId, 40) || undefined;
       const complaints = await repoListComplaints({ userId, ticketId });
       res.json({ complaints });
@@ -3141,7 +3446,7 @@ export async function createVerifeastApp(options?: {
 
   app.post('/api/complaints', async (req, res) => {
     try {
-      const userId = await resolveRequestUserId(req);
+      const userId = await resolveRequestUserId(req, res);
       const body = req.body as Record<string, unknown>;
       const complainantName = sanitizeText(body.complainantName, 80);
       const email = sanitizeText(body.email, 120).toLowerCase();

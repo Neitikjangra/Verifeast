@@ -202,8 +202,8 @@ export function ProfileSection({
   const [repBarcode, setRepBarcode] = useState('');
   const [repCategory, setRepCategory] = useState<FoodCategory>('Spices');
   const [repBatch, setRepBatch] = useState('');
-  const [repLab, setRepLab] = useState('Vimta Labs');
-  const [repCert, setRepCert] = useState('NABL TC-5418');
+  const [repLab, setRepLab] = useState('');
+  const [repCert, setRepCert] = useState('');
   const [repVerdict, setRepVerdict] = useState<VerdictStatus>('Failed');
   const [repFssai, setRepFssai] = useState('');
   const [repAdulterant, setRepAdulterant] = useState('');
@@ -218,7 +218,7 @@ export function ProfileSection({
   const [recProduct, setRecProduct] = useState('');
   const [recCategory, setRecCategory] = useState<FoodCategory>('Spices');
   const [recReason, setRecReason] = useState('');
-  const [recRefund, setRecRefund] = useState('450');
+  const [recRefund, setRecRefund] = useState('');
 
   useEffect(() => {
     const showOperator = tab === 'operator' || (!profile && guestOperatorView);
@@ -456,7 +456,7 @@ export function ProfileSection({
         productName: recProduct,
         category: recCategory,
         reason: recReason,
-        refundAmountInr: Number(recRefund) || 450,
+        refundAmountInr: Number(recRefund),
       });
       setRecBatch('');
       setRecBrand('');
@@ -579,6 +579,7 @@ export function ProfileSection({
                 </select>
                 <input
                   type="text"
+                  required
                   value={repLab}
                   onChange={(e) => setRepLab(e.target.value)}
                   placeholder="NABL Lab Name"
@@ -586,6 +587,7 @@ export function ProfileSection({
                 />
                 <input
                   type="text"
+                  required
                   value={repCert}
                   onChange={(e) => setRepCert(e.target.value)}
                   placeholder="NABL Cert No"
@@ -1124,7 +1126,9 @@ export function ProfileSection({
                       {item.recallRefundClaimed ? (
                         <div className="px-4 py-3 bg-white border border-[#E2DDD3] rounded-xl text-xs space-y-0.5">
                           <span className="font-semibold text-[#112E24] block">
-                            Automatic Refund Credited (₹{recall.refundAmountInr})
+                            {item.recallRefundRef?.startsWith('rfnd_')
+                              ? 'Refund Issued via Razorpay'
+                              : 'Refund Claim Submitted · Under Review'}
                           </span>
                           <span className="font-mono text-[#5A625D] tabular-nums">
                             Ref: {item.recallRefundRef}

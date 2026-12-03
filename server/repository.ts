@@ -1,10 +1,4 @@
 import crypto from 'node:crypto';
-import {
-  FAIL_WALL_ENTRIES,
-  RECALL_NOTICES,
-  VERIFEAST_INDEX,
-  VERIFIED_SKUS,
-} from '../src/data/verifeastData.ts';
 import type {
   ComplaintRecord,
   DatasetSyncStatus,
@@ -343,60 +337,17 @@ function mapTransactionRow(r: Record<string, unknown>): TransactionRecord {
   };
 }
 
-/* ---------- Public Registry Queries (Supabase Primary + SQLite Fallback) ---------- */
+/* ---------- Public Registry Queries (Supabase is the single source of truth) ----------
+ * These functions only READ the registry. They never seed, upsert or overwrite
+ * production rows, and never substitute hard-coded catalogue data.
+ */
 
 export async function repoListVerifiedSkus(): Promise<VerifiedSku[]> {
   const sb = getSupabaseAdmin();
   if (sb) {
-    const { data, error } = await sb.from('verified_skus').select('*');
+    const { data, error } = await sb.from('verified_skus').select('*').order('id');
     if (error) throwSupabaseError('verified_skus', error);
-    const hasStalePlaceholder =
-      !data ||
-      data.length === 0 ||
-      data.some(
-        (r) =>
-          String((r as Record<string, unknown>).packing_date ?? '') ===
-            'Current Retail Lot' ||
-          String((r as Record<string, unknown>).tasting_notes ?? '').includes(
-            'Arachis hypogaea'
-          )
-      );
-    if (hasStalePlaceholder) {
-      const seedRows = VERIFIED_SKUS.map((s) => ({
-        id: s.id,
-        name: s.name,
-        short_title: s.shortTitle,
-        category: s.category,
-        producer: s.producer,
-        origin: s.origin,
-        weight: s.weight,
-        barcode: s.barcode,
-        price_inr: s.priceInr,
-        subscription_discount_pct: s.subscriptionDiscountPct,
-        recommended_cadence_days: s.recommendedCadenceDays,
-        active_batch_id: s.activeBatchId,
-        packing_date: s.packingDate,
-        best_before_date: s.bestBeforeDate,
-        nabl_lab_name: s.nablLabName,
-        nabl_cert_no: s.nablCertNo,
-        report_id: s.reportId,
-        qr_verification_hash: s.qrVerificationHash,
-        fssai_license: s.fssaiLicense,
-        image_url: s.imageUrl ?? null,
-        tasting_notes: s.tastingNotes,
-        lab_parameters_json: s.labParameters,
-      }));
-      const { error: seedErr } = await sb
-        .from('verified_skus')
-        .upsert(seedRows, { onConflict: 'id' });
-      if (seedErr) throwSupabaseError('verified_skus', seedErr);
-      const { data: refreshed } = await sb.from('verified_skus').select('*');
-      if (refreshed && refreshed.length > 0) {
-        return refreshed.map((r) => mapSkuRow(r as Record<string, unknown>));
-      }
-      return VERIFIED_SKUS;
-    }
-    return data.map((r) => mapSkuRow(r as Record<string, unknown>));
+    return (data ?? []).map((r) => mapSkuRow(r as Record<string, unknown>));
   }
   return listVerifiedSkus(getDb());
 }
@@ -406,43 +357,7 @@ export async function repoListLabReports(): Promise<LabReportRecord[]> {
   if (sb) {
     const { data, error } = await sb.from('lab_reports').select('*');
     if (error) throwSupabaseError('lab_reports', error);
-    const hasStalePlaceholder =
-      !data ||
-      data.length === 0 ||
-      data.some(
-        (r) =>
-          String((r as Record<string, unknown>).tested_date ?? '') ===
-          'Live Registry'
-      );
-    if (hasStalePlaceholder) {
-      const seedRows = VERIFEAST_INDEX.map((r) => ({
-        report_id: r.reportId,
-        brand_name: r.brandName,
-        product_name: r.productName,
-        barcode: r.barcode,
-        category: r.category,
-        procurement_source: r.procurementSource,
-        batch_sampled: r.batchSampled,
-        tested_date: r.testedDate,
-        nabl_lab: r.nablLab,
-        nabl_cert_no: r.nablCertNo,
-        verdict: r.verdict,
-        fssai_license: r.fssaiLicense,
-        verifeast_sku_id: r.verifeastSkuId ?? null,
-        summary_finding: r.summaryFinding,
-        key_metrics_json: r.keyMetrics,
-      }));
-      const { error: seedErr } = await sb
-        .from('lab_reports')
-        .upsert(seedRows, { onConflict: 'report_id' });
-      if (seedErr) throwSupabaseError('lab_reports', seedErr);
-      const { data: refreshed } = await sb.from('lab_reports').select('*');
-      if (refreshed && refreshed.length > 0) {
-        return refreshed.map((r) => mapReportRow(r as Record<string, unknown>));
-      }
-      return VERIFEAST_INDEX;
-    }
-    return data.map((r) => mapReportRow(r as Record<string, unknown>));
+    return (data ?? []).map((r) => mapReportRow(r as Record<string, unknown>));
   }
   return listLabReports(getDb());
 }
@@ -452,46 +367,7 @@ export async function repoListFailWall(): Promise<FailWallEntry[]> {
   if (sb) {
     const { data, error } = await sb.from('fail_wall').select('*');
     if (error) throwSupabaseError('fail_wall', error);
-    const hasStaleCopy =
-      !data ||
-      data.length === 0 ||
-      data.some((r) =>
-        String((r as Record<string, unknown>).measured_reading ?? '').includes(
-          'Class II Ongoing Enforcement Recall'
-        )
-      );
-    if (hasStaleCopy) {
-      const seedRows = FAIL_WALL_ENTRIES.map((f) => ({
-        id: f.id,
-        brand_name: f.brandName,
-        product_name: f.productName,
-        barcode: f.barcode,
-        category: f.category,
-        batch_id: f.batchId,
-        sampled_location: f.sampledLocation,
-        tested_date: f.testedDate,
-        nabl_lab: f.nablLab,
-        nabl_cert_no: f.nablCertNo,
-        report_id: f.reportId,
-        adulterants_json: f.adulterantsFound,
-        failed_parameter: f.failedParameter,
-        measured_reading: f.measuredReading,
-        legal_limit: f.legalLimit,
-        explanation: f.explanation,
-        safe_alternative_sku_id: f.safeAlternativeSkuId,
-        lab_parameters_json: f.labParameters,
-      }));
-      const { error: seedErr } = await sb
-        .from('fail_wall')
-        .upsert(seedRows, { onConflict: 'id' });
-      if (seedErr) throwSupabaseError('fail_wall', seedErr);
-      const { data: refreshed } = await sb.from('fail_wall').select('*');
-      if (refreshed && refreshed.length > 0) {
-        return refreshed.map((r) => mapFailWallRow(r as Record<string, unknown>));
-      }
-      return FAIL_WALL_ENTRIES;
-    }
-    return data.map((r) => mapFailWallRow(r as Record<string, unknown>));
+    return (data ?? []).map((r) => mapFailWallRow(r as Record<string, unknown>));
   }
   return listFailWall(getDb());
 }
@@ -501,27 +377,7 @@ export async function repoListRecalls(): Promise<RecallNotice[]> {
   if (sb) {
     const { data, error } = await sb.from('recalls').select('*');
     if (error) throwSupabaseError('recalls', error);
-    if (!data || data.length === 0) {
-      const seedRows = RECALL_NOTICES.map((rec) => ({
-        recall_id: rec.recallId,
-        batch_id: rec.batchId,
-        barcode: rec.barcode ?? null,
-        brand_name: rec.brandName,
-        product_name: rec.productName,
-        category: rec.category,
-        issued_date: rec.issuedDate,
-        severity: rec.severity,
-        reason: rec.reason,
-        refund_amount_inr: rec.refundAmountInr,
-        source_authority: rec.sourceAuthority,
-      }));
-      const { error: seedErr } = await sb
-        .from('recalls')
-        .upsert(seedRows, { onConflict: 'recall_id' });
-      if (seedErr) throwSupabaseError('recalls', seedErr);
-      return RECALL_NOTICES;
-    }
-    return data.map((r) => mapRecallRow(r as Record<string, unknown>));
+    return (data ?? []).map((r) => mapRecallRow(r as Record<string, unknown>));
   }
   return listRecalls(getDb());
 }
@@ -768,6 +624,119 @@ export async function repoSaveLiveFssaiAlerts(alerts: LiveFssaiAlert[]): Promise
 
 /* ---------- Customer Auth (Supabase Auth Primary + Scrypt Fallback) ---------- */
 
+/* ---------- Supabase Auth ↔ public.users profile linking (non-destructive) ---------- */
+
+const USER_OWNED_TABLES = [
+  'payment_methods',
+  'pantry_items',
+  'orders',
+  'subscriptions',
+  'transactions',
+  'complaints',
+] as const;
+
+const knownProfileIds = new Set<string>();
+
+interface AuthUserLike {
+  id: string;
+  email?: string | null;
+  user_metadata?: Record<string, unknown> | null;
+}
+
+/**
+ * Guarantees a public.users row exists for a Supabase Auth user WITHOUT deleting
+ * anything. If an older (pre-Supabase-Auth) profile row already owns the same
+ * email under a different user_id, its customer data (orders, pantry, payment
+ * methods, transactions, subscriptions, complaints) is re-linked to the new
+ * Auth user id and the legacy row is kept, with its email tagged so the unique
+ * email constraint is released. Child tables use ON DELETE CASCADE, so deleting
+ * the legacy row (the previous behaviour) silently destroyed customer history.
+ */
+async function ensureProfileForAuthUser(authUser: AuthUserLike): Promise<void> {
+  const sb = getSupabaseAdmin();
+  if (!sb || knownProfileIds.has(authUser.id)) return;
+  const uid = authUser.id;
+
+  const { data: existing, error: existingErr } = await sb
+    .from('users')
+    .select('user_id')
+    .eq('user_id', uid)
+    .maybeSingle();
+  if (existingErr) throwSupabaseError('users', existingErr);
+  if (existing) {
+    knownProfileIds.add(uid);
+    return;
+  }
+
+  const emailLower = String(authUser.email || '').toLowerCase();
+  if (!emailLower) return;
+  const meta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
+
+  const { data: legacy, error: legacyErr } = await sb
+    .from('users')
+    .select('*')
+    .eq('email', emailLower)
+    .neq('user_id', uid)
+    .maybeSingle();
+  if (legacyErr) throwSupabaseError('users', legacyErr);
+
+  const legacyRow = (legacy ?? null) as Record<string, unknown> | null;
+
+  if (legacyRow) {
+    // Release the UNIQUE(email) slot while keeping the legacy row intact.
+    const legacyId = String(legacyRow.user_id);
+    const { error: tagErr } = await sb
+      .from('users')
+      .update({ email: `${emailLower}#relinked-to-${uid}` })
+      .eq('user_id', legacyId);
+    if (tagErr) throwSupabaseError('users', tagErr);
+  }
+
+  const { error: insertErr } = await sb.from('users').insert({
+    user_id: uid,
+    full_name: String(
+      legacyRow?.full_name || meta.full_name || emailLower.split('@')[0]
+    ),
+    email: emailLower,
+    phone: String(legacyRow?.phone || meta.phone || ''),
+    password_hash: 'supabase-auth-managed',
+    household_size: Number(legacyRow?.household_size ?? 2),
+    default_pincode: String(
+      legacyRow?.default_pincode || meta.default_pincode || '560038'
+    ),
+    default_address: String(
+      legacyRow?.default_address || meta.default_address || ''
+    ),
+    recall_alerts_email: Number(legacyRow?.recall_alerts_email ?? 1),
+    recall_alerts_sms: Number(legacyRow?.recall_alerts_sms ?? 1),
+    created_at: legacyRow?.created_at
+      ? String(legacyRow.created_at)
+      : new Date().toISOString(),
+  });
+  // 23505 = another concurrent request created the row first; that's fine.
+  if (insertErr && insertErr.code !== '23505') throwSupabaseError('users', insertErr);
+
+  if (legacyRow) {
+    const legacyId = String(legacyRow.user_id);
+    for (const table of USER_OWNED_TABLES) {
+      const { error: moveErr } = await sb
+        .from(table)
+        .update({ user_id: uid })
+        .eq('user_id', legacyId);
+      if (moveErr && !isPostgrestSchemaMissing(moveErr)) {
+        console.warn(`Legacy relink warning on ${table}:`, moveErr.message);
+      }
+    }
+  }
+  knownProfileIds.add(uid);
+}
+
+export interface CustomerSession {
+  userId: string;
+  token: string;
+  refreshToken?: string;
+}
+
 export async function repoResolveUserIdFromBearer(
   authHeader: string | undefined
 ): Promise<string | null> {
@@ -779,45 +748,15 @@ export async function repoResolveUserIdFromBearer(
   if (sb) {
     const { data, error } = await sb.auth.getUser(token);
     if (error || !data.user) return null;
-    const uid = data.user.id;
-    const { data: existing } = await sb
-      .from('users')
-      .select('user_id')
-      .eq('user_id', uid)
-      .maybeSingle();
-    if (!existing && data.user.email) {
-      const emailLower = data.user.email.toLowerCase();
-      const meta = (data.user.user_metadata ?? {}) as Record<string, unknown>;
-      // Clear any stale legacy row holding the same email under a different user_id
-      await sb
-        .from('users')
-        .delete()
-        .eq('email', emailLower)
-        .neq('user_id', uid);
-      const { error: syncErr } = await sb.from('users').upsert(
-        {
-          user_id: uid,
-          full_name: String(meta.full_name || emailLower.split('@')[0]),
-          email: emailLower,
-          phone: String(meta.phone || ''),
-          password_hash: 'supabase-auth-managed',
-          household_size: 2,
-          default_pincode: String(meta.default_pincode || '560038'),
-          default_address: String(meta.default_address || ''),
-          recall_alerts_email: 1,
-          recall_alerts_sms: 1,
-          created_at: new Date().toISOString(),
-        },
-        { onConflict: 'user_id' }
-      );
-      if (syncErr) {
-        console.warn('Supabase user profile auto-sync warning:', syncErr.message);
-      }
+    try {
+      await ensureProfileForAuthUser(data.user);
+    } catch (err) {
+      console.warn('Supabase profile sync warning:', (err as Error).message);
     }
-    return uid;
+    return data.user.id;
   }
 
-  // Local SQLite session fallback only when Supabase is not configured
+  // Local SQLite session store (only when Supabase is not configured)
   const db = getDb();
   const row = db
     .prepare('SELECT user_id, expires_at FROM sessions WHERE token = ?')
@@ -828,6 +767,28 @@ export async function repoResolveUserIdFromBearer(
   return null;
 }
 
+/** Exchanges a Supabase refresh token for a fresh access token (rotating the refresh token). */
+export async function repoRefreshCustomerSession(
+  refreshToken: string
+): Promise<CustomerSession | null> {
+  const sbAuth = getSupabaseAuthClient();
+  if (!sbAuth || !refreshToken) return null;
+  const { data, error } = await sbAuth.auth.refreshSession({
+    refresh_token: refreshToken,
+  });
+  if (error || !data.session?.access_token || !data.user) return null;
+  try {
+    await ensureProfileForAuthUser(data.user);
+  } catch (err) {
+    console.warn('Supabase profile sync warning:', (err as Error).message);
+  }
+  return {
+    userId: data.user.id,
+    token: data.session.access_token,
+    refreshToken: data.session.refresh_token,
+  };
+}
+
 export async function repoRegisterCustomer(input: {
   fullName: string;
   email: string;
@@ -835,7 +796,7 @@ export async function repoRegisterCustomer(input: {
   password: string;
   defaultPincode: string;
   defaultAddress: string;
-}): Promise<{ userId: string; token: string }> {
+}): Promise<CustomerSession> {
   const sbAdmin = getSupabaseAdmin();
   const sbAuth = getSupabaseAuthClient();
 
@@ -858,29 +819,17 @@ export async function repoRegisterCustomer(input: {
       });
     }
 
-    const userId = created.user.id;
-    const emailLower = input.email.toLowerCase();
-    await sbAdmin
+    await ensureProfileForAuthUser(created.user);
+    // Apply the details the customer just entered to their profile row.
+    const { error: profErr } = await sbAdmin
       .from('users')
-      .delete()
-      .eq('email', emailLower)
-      .neq('user_id', userId);
-    const { error: profErr } = await sbAdmin.from('users').upsert(
-      {
-        user_id: userId,
+      .update({
         full_name: input.fullName,
-        email: emailLower,
         phone: input.phone,
-        password_hash: 'supabase-auth-managed',
-        household_size: 2,
         default_pincode: input.defaultPincode,
         default_address: input.defaultAddress,
-        recall_alerts_email: 1,
-        recall_alerts_sms: 1,
-        created_at: new Date().toISOString(),
-      },
-      { onConflict: 'user_id' }
-    );
+      })
+      .eq('user_id', created.user.id);
     if (profErr) {
       throw new Error(`Failed saving profile record: ${profErr.message}`);
     }
@@ -892,10 +841,14 @@ export async function repoRegisterCustomer(input: {
     if (signInErr || !signedIn.session?.access_token) {
       throw new Error(signInErr?.message ?? 'Account created, but session initialization failed.');
     }
-    return { userId, token: signedIn.session.access_token };
+    return {
+      userId: created.user.id,
+      token: signedIn.session.access_token,
+      refreshToken: signedIn.session.refresh_token,
+    };
   }
 
-  // Local SQLite fallback
+  // Local SQLite fallback (development without Supabase)
   const db = getDb();
   const existing = db.prepare('SELECT user_id FROM users WHERE email = ?').get(input.email);
   if (existing) {
@@ -903,7 +856,7 @@ export async function repoRegisterCustomer(input: {
       statusCode: 409,
     });
   }
-  const userId = `usr-${Date.now()}`;
+  const userId = `usr-${crypto.randomUUID()}`;
   const passwordHash = hashSecret(input.password);
   db.prepare(`
     INSERT INTO users (
@@ -935,7 +888,7 @@ export async function repoRegisterCustomer(input: {
 export async function repoLoginCustomer(input: {
   email: string;
   password: string;
-}): Promise<{ userId: string; token: string }> {
+}): Promise<CustomerSession> {
   const sbAdmin = getSupabaseAdmin();
   const sbAuth = getSupabaseAuthClient();
 
@@ -945,40 +898,16 @@ export async function repoLoginCustomer(input: {
       password: input.password,
     });
     if (!firstTry.error && firstTry.data.session?.access_token && firstTry.data.user) {
-      // Ensure public.users row exists for this Supabase Auth user
-      const uid = firstTry.data.user.id;
-      const emailLower = (firstTry.data.user.email || input.email).toLowerCase();
-      const { data: existingProf } = await sbAdmin
-        .from('users')
-        .select('user_id')
-        .eq('user_id', uid)
-        .maybeSingle();
-      if (!existingProf) {
-        const meta = (firstTry.data.user.user_metadata ?? {}) as Record<string, unknown>;
-        await sbAdmin.from('users').upsert(
-          {
-            user_id: uid,
-            full_name: String(meta.full_name || emailLower.split('@')[0]),
-            email: emailLower,
-            phone: String(meta.phone || ''),
-            password_hash: 'supabase-auth-managed',
-            household_size: 2,
-            default_pincode: String(meta.default_pincode || '560038'),
-            default_address: String(meta.default_address || ''),
-            recall_alerts_email: 1,
-            recall_alerts_sms: 1,
-            created_at: new Date().toISOString(),
-          },
-          { onConflict: 'user_id' }
-        );
-      }
+      await ensureProfileForAuthUser(firstTry.data.user);
       return {
-        userId: uid,
+        userId: firstTry.data.user.id,
         token: firstTry.data.session.access_token,
+        refreshToken: firstTry.data.session.refresh_token,
       };
     }
 
-    // Check legacy public.users password_hash migration strategy
+    // Legacy accounts created before Supabase Auth: verify the stored scrypt hash
+    // once, then create the matching Supabase Auth user and re-link their data.
     const { data: legacyUser } = await sbAdmin
       .from('users')
       .select('user_id, full_name, password_hash')
@@ -1001,9 +930,11 @@ export async function repoLoginCustomer(input: {
         password: input.password,
       });
       if (!migrated.error && migrated.data.session?.access_token && migrated.data.user) {
+        await ensureProfileForAuthUser(migrated.data.user);
         return {
           userId: migrated.data.user.id,
           token: migrated.data.session.access_token,
+          refreshToken: migrated.data.session.refresh_token,
         };
       }
     }
@@ -1011,7 +942,7 @@ export async function repoLoginCustomer(input: {
     throw Object.assign(new Error('Invalid email or password.'), { statusCode: 401 });
   }
 
-  // Local SQLite fallback
+  // Local SQLite fallback (development without Supabase)
   const db = getDb();
   const userRow = db
     .prepare('SELECT user_id, password_hash FROM users WHERE email = ?')
@@ -1034,6 +965,16 @@ export async function repoLogoutCustomer(authHeader: string | undefined): Promis
   if (!authHeader || !authHeader.startsWith('Bearer ')) return;
   const token = authHeader.slice(7).trim();
   if (!token) return;
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    // Revoke this session's refresh token so the cookie can't be replayed.
+    try {
+      await sb.auth.admin.signOut(token, 'local');
+    } catch (err) {
+      console.warn('Supabase sign-out warning:', (err as Error).message);
+    }
+    return;
+  }
   if (!isSupabaseAdminConfigured()) {
     getDb().prepare('DELETE FROM sessions WHERE token = ?').run(token);
   }
@@ -1329,6 +1270,24 @@ export async function repoListOrders(userId: string): Promise<OrderRecord[]> {
   return process.env.VERCEL ? [] : listOrders(getDb(), userId);
 }
 
+/** Used to stop a single gateway payment from being attached to more than one order. */
+export async function repoFindOrderByPaymentRef(paymentRef: string): Promise<boolean> {
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { data, error } = await sb
+      .from('orders')
+      .select('order_id')
+      .eq('payment_ref', paymentRef)
+      .limit(1);
+    if (error) throwSupabaseError('orders', error);
+    return Boolean(data && data.length > 0);
+  }
+  const row = getDb()
+    .prepare('SELECT order_id FROM orders WHERE payment_ref = ? LIMIT 1')
+    .get(paymentRef);
+  return Boolean(row);
+}
+
 export async function repoInsertOrder(
   userId: string,
   order: OrderRecord
@@ -1549,7 +1508,7 @@ export async function repoPublishLabReport(
 ): Promise<{ index: LabReportRecord[]; failWall: FailWallEntry[] }> {
   const sb = getSupabaseAdmin();
   if (sb) {
-    const { error: repErr } = await sb.from('lab_reports').upsert(
+    const { error: repErr } = await sb.from('lab_reports').insert(
       {
         report_id: report.reportId,
         brand_name: report.brandName,
@@ -1567,12 +1526,11 @@ export async function repoPublishLabReport(
         summary_finding: report.summaryFinding,
         key_metrics_json: report.keyMetrics,
       },
-      { onConflict: 'report_id' }
     );
     if (repErr) throwSupabaseError('lab_reports', repErr);
 
     if (failWallEntry) {
-      const { error: fwErr } = await sb.from('fail_wall').upsert(
+      const { error: fwErr } = await sb.from('fail_wall').insert(
         {
           id: failWallEntry.id,
           brand_name: failWallEntry.brandName,
@@ -1593,7 +1551,6 @@ export async function repoPublishLabReport(
           safe_alternative_sku_id: failWallEntry.safeAlternativeSkuId,
           lab_parameters_json: failWallEntry.labParameters,
         },
-        { onConflict: 'id' }
       );
       if (fwErr) throwSupabaseError('fail_wall', fwErr);
     }
@@ -1661,7 +1618,7 @@ export async function repoPublishLabReport(
 export async function repoIssueRecall(recall: RecallNotice): Promise<RecallNotice[]> {
   const sb = getSupabaseAdmin();
   if (sb) {
-    const { error: recErr } = await sb.from('recalls').upsert(
+    const { error: recErr } = await sb.from('recalls').insert(
       {
         recall_id: recall.recallId,
         batch_id: recall.batchId,
@@ -1675,7 +1632,6 @@ export async function repoIssueRecall(recall: RecallNotice): Promise<RecallNotic
         refund_amount_inr: recall.refundAmountInr,
         source_authority: recall.sourceAuthority,
       },
-      { onConflict: 'recall_id' }
     );
     if (recErr) throwSupabaseError('recalls', recErr);
 

@@ -163,6 +163,14 @@ export default function App() {
     };
     document.addEventListener('visibilitychange', onVisibility);
 
+    // Live refresh fallback: re-sync the registry every 60s while the tab is
+    // visible, so data stays current even where Supabase Realtime isn't enabled.
+    const pollTimer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastSyncRef.current < 55_000) return;
+      void fetchBootstrap();
+    }, 60_000);
+
     const sb = getBrowserSupabase();
     const channel = sb
       ? sb
@@ -187,11 +195,22 @@ export default function App() {
             { event: '*', schema: 'public', table: 'recalls' },
             () => void fetchBootstrap()
           )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'live_fssai_alerts' },
+            () => void fetchBootstrap()
+          )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'external_recalls' },
+            () => void fetchBootstrap()
+          )
           .subscribe()
       : null;
 
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
+      window.clearInterval(pollTimer);
       if (sb && channel) {
         void sb.removeChannel(channel);
       }
@@ -432,7 +451,11 @@ export default function App() {
     }
     if (Array.isArray(data.pantry)) setPantry(data.pantry);
     if (Array.isArray(data.transactions)) setTransactions(data.transactions);
-    showToast(`Automatic refund of ₹${data.refundAmountInr} credited`);
+    showToast(
+      typeof data.message === 'string' && data.message
+        ? data.message
+        : `Refund claim of ₹${data.refundAmountInr} recorded`
+    );
   };
 
   const handleUpdateSubscription = async (
@@ -689,6 +712,27 @@ export default function App() {
     [skus, indexEntries, failWallEntries, recalls, externalRecalls]
   );
 
+  // Quick Passport lookups come from the live registry: a mix of verdicts so
+  // visitors can see a pass, a caution and a failed/recalled product.
+  const passportQuickLookups = useMemo(() => {
+    const withBarcode = indexEntries.filter(
+      (r) => r.barcode.replace(/\D/g, '').length >= 8
+    );
+    const pick = (verdict: VerdictStatus, n: number) =>
+      withBarcode.filter((r) => r.verdict === verdict).slice(0, n);
+    return [
+      ...pick('Verified Pass', 2),
+      ...pick('Caution', 1),
+      ...pick('Failed', 2),
+    ].map((r) => {
+      const code = r.barcode.replace(/\D/g, '');
+      return {
+        barcode: code,
+        label: `${r.brandName} · ${r.productName} (${r.verdict}) · ${code}`,
+      };
+    });
+  }, [indexEntries]);
+
   const bagCount = bagItems.reduce((sum, item) => sum + item.quantity, 0);
 
   return (
@@ -753,6 +797,7 @@ export default function App() {
             {activeView === 'passport' && (
               <PantryPassportSection
                 datasetSyncStatus={datasetSyncStatus}
+                quickLookups={passportQuickLookups}
                 onSaveToPantry={handleSaveToPantry}
                 onSelectSku={setSelectedSku}
                 onViewLabReport={(report, altSku) =>

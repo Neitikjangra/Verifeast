@@ -1,12 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import {
-  FAIL_WALL_ENTRIES,
-  RECALL_NOTICES,
-  VERIFEAST_INDEX,
-  VERIFIED_SKUS,
-} from '../src/data/verifeastData.ts';
 import type {
   DatasetSyncStatus,
   ExternalCatalogRecord,
@@ -26,9 +20,11 @@ import type {
   VerifiedSku,
 } from '../src/types/verifeast.ts';
 
-const DATA_DIR = process.env.VERCEL
-  ? path.resolve('/tmp', 'verifeast-data')
-  : path.resolve(process.cwd(), 'data');
+const DATA_DIR = process.env.VERIFEAST_DATA_DIR
+  ? path.resolve(process.env.VERIFEAST_DATA_DIR)
+  : process.env.VERCEL
+    ? path.resolve('/tmp', 'verifeast-data')
+    : path.resolve(process.cwd(), 'data');
 const DB_PATH = path.resolve(DATA_DIR, 'verifeast.db');
 
 let dbInstance: DatabaseSync | null = null;
@@ -282,7 +278,6 @@ export function getDb(): DatabaseSync {
   ensureColumn(db, 'orders', 'payment_ref', 'TEXT');
   ensureColumn(db, 'subscriptions', 'payment_method_id', 'TEXT');
 
-  syncRegistryAndScrubDemoRows(db);
   dbInstance = db;
   return db;
 }
@@ -301,139 +296,8 @@ function ensureColumn(
   }
 }
 
-function syncRegistryAndScrubDemoRows(db: DatabaseSync) {
-  // Remove any legacy demo household records, disallowed ghee/honey SKUs, and legacy static demo entries
-  db.exec(`
-    DELETE FROM users WHERE user_id = 'usr-blr-primary';
-    DELETE FROM sessions WHERE user_id = 'usr-blr-primary';
-    DELETE FROM payment_methods WHERE user_id = 'usr-blr-primary';
-    DELETE FROM subscriptions WHERE user_id = 'usr-blr-primary';
-    DELETE FROM pantry_items WHERE user_id = 'usr-blr-primary';
-    DELETE FROM orders WHERE user_id = 'usr-blr-primary';
-    DELETE FROM transactions WHERE user_id = 'usr-blr-primary';
-    DELETE FROM verified_skus WHERE category IN ('A2 Ghee', 'Raw Honey') OR id LIKE 'vf-spice-%' OR id LIKE 'vf-oil-%' OR id LIKE 'vf-pantry-%';
-    DELETE FROM lab_reports WHERE category IN ('A2 Ghee', 'Raw Honey') OR report_id LIKE 'SGS-%' OR report_id LIKE 'VMT-%' OR report_id LIKE 'RMT-%' OR report_id LIKE 'EAB-%' OR report_id LIKE 'TUV-%';
-    DELETE FROM fail_wall WHERE category IN ('A2 Ghee', 'Raw Honey') OR id IN ('fw-01', 'fw-02', 'fw-03', 'fw-04', 'fw-05', 'fw-06');
-    DELETE FROM recalls WHERE category IN ('A2 Ghee', 'Raw Honey') OR recall_id IN ('REC-2026-044', 'REC-2026-041');
-  `);
-
-  const upsertSku = db.prepare(`
-    INSERT OR REPLACE INTO verified_skus (
-      id, name, short_title, category, producer, origin, weight, barcode,
-      price_inr, subscription_discount_pct, recommended_cadence_days,
-      active_batch_id, packing_date, best_before_date, nabl_lab_name,
-      nabl_cert_no, report_id, qr_verification_hash, fssai_license,
-      image_url, tasting_notes, lab_parameters_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  for (const s of VERIFIED_SKUS) {
-    upsertSku.run(
-      s.id,
-      s.name,
-      s.shortTitle,
-      s.category,
-      s.producer,
-      s.origin,
-      s.weight,
-      s.barcode,
-      s.priceInr,
-      s.subscriptionDiscountPct,
-      s.recommendedCadenceDays,
-      s.activeBatchId,
-      s.packingDate,
-      s.bestBeforeDate,
-      s.nablLabName,
-      s.nablCertNo,
-      s.reportId,
-      s.qrVerificationHash,
-      s.fssaiLicense,
-      s.imageUrl ?? null,
-      s.tastingNotes,
-      JSON.stringify(s.labParameters)
-    );
-  }
-
-  const upsertReport = db.prepare(`
-    INSERT OR REPLACE INTO lab_reports (
-      report_id, brand_name, product_name, barcode, category,
-      procurement_source, batch_sampled, tested_date, nabl_lab,
-      nabl_cert_no, verdict, fssai_license, verifeast_sku_id,
-      summary_finding, key_metrics_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  for (const r of VERIFEAST_INDEX) {
-    upsertReport.run(
-      r.reportId,
-      r.brandName,
-      r.productName,
-      r.barcode,
-      r.category,
-      r.procurementSource,
-      r.batchSampled,
-      r.testedDate,
-      r.nablLab,
-      r.nablCertNo,
-      r.verdict,
-      r.fssaiLicense,
-      r.verifeastSkuId ?? null,
-      r.summaryFinding,
-      JSON.stringify(r.keyMetrics)
-    );
-  }
-
-  const upsertFw = db.prepare(`
-    INSERT OR REPLACE INTO fail_wall (
-      id, brand_name, product_name, barcode, category, batch_id,
-      sampled_location, tested_date, nabl_lab, nabl_cert_no, report_id,
-      adulterants_json, failed_parameter, measured_reading, legal_limit,
-      explanation, safe_alternative_sku_id, lab_parameters_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  for (const f of FAIL_WALL_ENTRIES) {
-    upsertFw.run(
-      f.id,
-      f.brandName,
-      f.productName,
-      f.barcode,
-      f.category,
-      f.batchId,
-      f.sampledLocation,
-      f.testedDate,
-      f.nablLab,
-      f.nablCertNo,
-      f.reportId,
-      JSON.stringify(f.adulterantsFound),
-      f.failedParameter,
-      f.measuredReading,
-      f.legalLimit,
-      f.explanation,
-      f.safeAlternativeSkuId,
-      JSON.stringify(f.labParameters)
-    );
-  }
-
-  const upsertRec = db.prepare(`
-    INSERT OR REPLACE INTO recalls (
-      recall_id, batch_id, barcode, brand_name, product_name, category,
-      issued_date, severity, reason, refund_amount_inr, source_authority
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  for (const rec of RECALL_NOTICES) {
-    upsertRec.run(
-      rec.recallId,
-      rec.batchId,
-      rec.barcode ?? null,
-      rec.brandName,
-      rec.productName,
-      rec.category,
-      rec.issuedDate,
-      rec.severity,
-      rec.reason,
-      rec.refundAmountInr,
-      rec.sourceAuthority
-    );
-  }
-}
+// The local SQLite store is a development-only fallback used when Supabase is not
+// configured. It is never seeded with hard-coded catalogue data and never deletes rows.
 
 export function listVerifiedSkus(db: DatabaseSync): VerifiedSku[] {
   const rows = db.prepare('SELECT * FROM verified_skus').all() as Array<Record<string, unknown>>;

@@ -92,7 +92,7 @@ export function BagDrawer({
   );
   const [paymentMethod, setPaymentMethod] = useState<
     'UPI' | 'Card' | 'COD' | 'Razorpay'
-  >(defaultPm?.type || 'UPI');
+  >(gatewayConfigured ? defaultPm?.type || 'UPI' : 'COD');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(
@@ -103,7 +103,7 @@ export function BagDrawer({
     if (!profile) {
       setPincode('');
       setSelectedMethodId('');
-      setPaymentMethod('UPI');
+      setPaymentMethod(gatewayConfigured ? 'UPI' : 'COD');
       setConfirmedOrder(null);
       return;
     }
@@ -113,11 +113,17 @@ export function BagDrawer({
   }, [open, profile]);
 
   useEffect(() => {
+    // Without a live payment gateway only Cash on Delivery can be placed.
+    if (!gatewayConfigured) {
+      if (paymentMethod !== 'COD') setPaymentMethod('COD');
+      if (selectedMethodId) setSelectedMethodId('');
+      return;
+    }
     if (defaultPm && !selectedMethodId && paymentMethod !== 'COD') {
       setSelectedMethodId(defaultPm.methodId);
       setPaymentMethod(defaultPm.type);
     }
-  }, [defaultPm, selectedMethodId, paymentMethod]);
+  }, [defaultPm, selectedMethodId, paymentMethod, gatewayConfigured]);
 
   if (!open) return null;
 
@@ -146,6 +152,10 @@ export function BagDrawer({
     }
     if (!isValidPin) {
       setError('Enter a valid 6-digit Indian delivery pincode.');
+      return;
+    }
+    if (paymentMethod !== 'COD' && !gatewayConfigured) {
+      setError('Online payments are not enabled yet. Please choose Cash on Delivery.');
       return;
     }
     setSubmitting(true);
@@ -507,7 +517,7 @@ export function BagDrawer({
                     Payment Method
                   </span>
                   <span className="text-[#5A625D]">
-                    {gatewayConfigured ? 'Razorpay Live' : 'Direct Batch Pay'}
+                    {gatewayConfigured ? 'Razorpay Live' : 'Cash on Delivery only'}
                   </span>
                 </div>
 
@@ -521,11 +531,12 @@ export function BagDrawer({
                         <button
                           key={pm.methodId}
                           type="button"
+                          disabled={!gatewayConfigured}
                           onClick={() => {
                             setSelectedMethodId(pm.methodId);
                             setPaymentMethod(pm.type);
                           }}
-                          className={`w-full text-left px-3 py-2 text-xs rounded-lg border flex items-center justify-between cursor-pointer ${
+                          className={`w-full text-left px-3 py-2 text-xs rounded-lg border flex items-center justify-between cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                             active
                               ? 'bg-[#F5F2EB] border-[#112E24] text-[#112E24] font-semibold'
                               : 'bg-[#FAF8F4] border-[#E2DDD3] text-[#171D1A]'
@@ -548,11 +559,17 @@ export function BagDrawer({
                     <button
                       key={method}
                       type="button"
+                      disabled={method !== 'COD' && !gatewayConfigured}
+                      title={
+                        method !== 'COD' && !gatewayConfigured
+                          ? 'Online payments are not enabled yet'
+                          : undefined
+                      }
                       onClick={() => {
                         setPaymentMethod(method);
                         if (method === 'COD') setSelectedMethodId('');
                       }}
-                      className={`py-2 px-3 text-xs font-semibold rounded-lg border cursor-pointer ${
+                      className={`py-2 px-3 text-xs font-semibold rounded-lg border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                         paymentMethod === method &&
                         (method === 'COD' || !selectedMethodId)
                           ? 'bg-[#112E24] text-[#FAF8F4] border-[#112E24]'
