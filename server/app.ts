@@ -168,8 +168,13 @@ async function fetchOffTrendMetadata(barcode: string) {
   }
 }
 
+// GEMINI_KEY is accepted as an alias so either variable name works in Vercel.
+function readGeminiApiKey(): string | undefined {
+  return (process.env.GEMINI_API_KEY || process.env.GEMINI_KEY)?.trim() || undefined;
+}
+
 function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = readGeminiApiKey();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     throw new Error('GEMINI_API_KEY is not configured in server secrets.');
   }
@@ -177,7 +182,7 @@ function getGeminiClient(): GoogleGenAI {
 }
 
 export function isGeminiConfigured(): boolean {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = readGeminiApiKey();
   return Boolean(apiKey && apiKey !== 'MY_GEMINI_API_KEY');
 }
 
