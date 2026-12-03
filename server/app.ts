@@ -204,6 +204,8 @@ function geminiModelCandidates(): string[] {
 }
 
 let lastGoodGeminiModel: string | null = null;
+const GEMINI_ATTEMPT_TIMEOUT_MS = 9_000;
+const GEMINI_TOTAL_BUDGET_MS = 25_000;
 
 function isRetryableGeminiError(err: unknown): boolean {
   const e = err as { status?: number; code?: number; message?: string };
@@ -213,7 +215,7 @@ function isRetryableGeminiError(err: unknown): boolean {
     status === 404 ||
     status === 429 ||
     status === 503 ||
-    /NOT_FOUND|RESOURCE_EXHAUSTED|UNAVAILABLE|"code":s*(404|429|503)|not found for API version|is not supported for generateContent/i.test(
+    /NOT_FOUND|RESOURCE_EXHAUSTED|UNAVAILABLE|"code":\s*(404|429|503)|not found for API version|is not supported for generateContent/i.test(
       msg
     )
   );
@@ -227,18 +229,38 @@ async function generateGeminiContent(request: GeminiRequest) {
   const candidates = lastGoodGeminiModel
     ? [lastGoodGeminiModel, ...ordered.filter((m) => m !== lastGoodGeminiModel)]
     : ordered;
+  // Vercel caps the function at 30s (vercel.json), so a single overloaded model
+  // must not consume the whole budget: each attempt gets a slice, and the chain
+  // stops once the overall deadline is near.
+  const deadline = Date.now() + GEMINI_TOTAL_BUDGET_MS;
   let lastErr: unknown;
-  for (const model of candidates) {
+  for (const [i, model] of candidates.entries()) {
+    const remaining = deadline - Date.now();
+    if (remaining < 2_000) break;
+    const isLast = i === candidates.length - 1;
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(),
+      isLast ? remaining : Math.min(GEMINI_ATTEMPT_TIMEOUT_MS, remaining)
+    );
     try {
-      const response = await ai.models.generateContent({ ...request, model });
+      const response = await ai.models.generateContent({
+        ...request,
+        model,
+        config: { ...(request.config ?? {}), abortSignal: controller.signal },
+      });
       lastGoodGeminiModel = model;
       return response;
     } catch (err) {
-      lastErr = err;
-      if (!isRetryableGeminiError(err)) break;
+      lastErr = controller.signal.aborted
+        ? new Error(`Gemini model "${model}" timed out.`)
+        : err;
+      if (!controller.signal.aborted && !isRetryableGeminiError(err)) break;
       console.warn(
-        `Gemini model "${model}" unavailable (${String((err as Error)?.message).slice(0, 120)}); trying next.`
+        `Gemini model "${model}" unavailable (${String((lastErr as Error)?.message).slice(0, 120)}); trying next.`
       );
+    } finally {
+      clearTimeout(timer);
     }
   }
   console.error('Gemini request failed:', String((lastErr as Error)?.message ?? lastErr).slice(0, 300));
@@ -1774,6 +1796,19 @@ export async function createVerifeastApp(options?: {
       const usedIds = new Set<string>([directPoint.reportId, sku.barcode]);
       const contextPoints: BatchSafetyTrendPoint[] = [];
 
+      // A recall is a commodity peer only when the commodity names the product itself,
+      // e.g. "Indian Kachchi Ghani Mustard Oil" — not when it merely appears in the
+      // ingredient list or allergen statement ("Hoagie Rolls ... contains sesame").
+      const namesCommodity = (description: string): boolean => {
+        const head = description
+          .split(/ingredients?\s*:|contains\s*:|packaged in|distributed by/i)[0]
+          .slice(0, 120)
+          .toLowerCase();
+        return commodityProfile.keywords.some((kw) =>
+          new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(head)
+        );
+      };
+
       // 1. Real commodity-matched reports in Supabase lab_reports (e.g. Dabur TBHQ Caution or H-0628-2026)
       const commodityReports = reports.filter((r) => {
         if (usedIds.has(r.reportId) || r.barcode === sku.barcode) return false;
@@ -1819,9 +1854,9 @@ export async function createVerifeastApp(options?: {
           fdaItems = resolvedFda;
         } else {
           const fdaRes = await fetch(
-            `https://api.fda.gov/food/enforcement.json?search=product_description:${encodeURIComponent(
+            `https://api.fda.gov/food/enforcement.json?search=product_description:(${encodeURIComponent(
               commodityProfile.fdaQuery
-            )}&sort=report_date:desc&limit=6`,
+            )})&sort=report_date:desc&limit=25`,
             { signal: AbortSignal.timeout(4000) }
           );
           if (fdaRes.ok && fdaRes.headers.get('content-type')?.includes('json')) {
@@ -1838,6 +1873,7 @@ export async function createVerifeastApp(options?: {
         const pushFdaRecall = (rec: Record<string, unknown>) => {
           const recId = sanitizeText(rec.recall_number, 24);
           if (!recId || usedIds.has(recId)) return false;
+          if (!namesCommodity(String(rec.product_description || ''))) return false;
           usedIds.add(recId);
           const rawDt = String(rec.report_date || '');
           const fmtDt =
@@ -1877,8 +1913,7 @@ export async function createVerifeastApp(options?: {
       if (contextPoints.length < 2) {
         const storedMatches = externalRecalls.filter((r) => {
           if (usedIds.has(r.recallNumber)) return false;
-          const txt = `${r.productDescription} ${r.reasonForRecall} ${r.category}`.toLowerCase();
-          return commodityProfile.keywords.some((kw) => txt.includes(kw));
+          return namesCommodity(r.productDescription);
         });
         for (const r of storedMatches) {
           if (contextPoints.length >= 2) break;
@@ -2007,6 +2042,7 @@ export async function createVerifeastApp(options?: {
           if (contextPoints.length >= 4) break;
           const recId = sanitizeText(rec.recall_number, 24);
           if (!recId || usedIds.has(recId)) continue;
+          if (!namesCommodity(String(rec.product_description || ''))) continue;
           usedIds.add(recId);
           const rawDt = String(rec.report_date || '');
           const fmtDt =
