@@ -141,7 +141,7 @@ export function BatchSafetyTrendChart({
         </div>
         {points.length > 0 && (
           <div className="flex items-center gap-2 text-xs text-[#5C645E] font-mono tabular-nums">
-            <span>Last {points.length} reports</span>
+            <span>{points.length} live benchmarks</span>
             <span aria-hidden="true">·</span>
             <span className="text-[#153B2E] font-semibold">
               Avg {avgSafety}%

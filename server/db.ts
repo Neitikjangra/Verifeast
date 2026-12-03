@@ -26,7 +26,9 @@ import type {
   VerifiedSku,
 } from '../src/types/verifeast.ts';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = process.env.VERCEL
+  ? path.resolve('/tmp', 'verifeast-data')
+  : path.resolve(process.cwd(), 'data');
 const DB_PATH = path.resolve(DATA_DIR, 'verifeast.db');
 
 let dbInstance: DatabaseSync | null = null;

@@ -1,8 +1,13 @@
 import {
   ArrowRight,
   ArrowUpRight,
+  Award,
+  CheckCircle2,
+  FileText,
+  FlaskConical,
   Plus,
   QrCode,
+  Search,
   ShieldCheck,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -11,16 +16,34 @@ import {
   HERO_IMAGE,
   VERIFEAST_LOGO_URL,
 } from '../data/verifeastData';
-import type { FoodCategory, VerifiedSku } from '../types/verifeast';
-import { ApothecaryImage } from './BatchQrCode';
+import type {
+  ExternalRecallRecord,
+  FailWallEntry,
+  FoodCategory,
+  IndexEntry,
+  LabReportRecord,
+  RecallNotice,
+  VerifiedSku,
+} from '../types/verifeast';
+import {
+  computeLiveTrustMetrics,
+  isNablRecord,
+  isValidFssaiLicense,
+} from '../utils/trustMetrics';
+import { ApothecaryImage, BatchQrCode } from './BatchQrCode';
 import { VerdictText } from './VerdictText';
 
 interface StorefrontSectionProps {
   skus: VerifiedSku[];
+  indexEntries: IndexEntry[];
+  failWallEntries: FailWallEntry[];
+  recalls: RecallNotice[];
+  externalRecalls: ExternalRecallRecord[];
   onOpenPassport: () => void;
   onOpenIndex: () => void;
   onOpenFailWall: () => void;
   onSelectSku: (sku: VerifiedSku) => void;
+  onViewLabReport: (report: LabReportRecord, altSku?: VerifiedSku) => void;
   onQuickAdd: (sku: VerifiedSku) => void;
 }
 
@@ -33,20 +56,47 @@ const CATEGORIES: Array<'All' | FoodCategory> = [
 
 export function StorefrontSection({
   skus,
+  indexEntries,
+  failWallEntries,
+  recalls,
+  externalRecalls,
   onOpenPassport,
   onOpenIndex,
   onOpenFailWall,
   onSelectSku,
+  onViewLabReport,
   onQuickAdd,
 }: StorefrontSectionProps) {
   const [selectedCategory, setSelectedCategory] = useState<'All' | FoodCategory>(
     'All'
   );
+  const [ledgerSearch, setLedgerSearch] = useState('');
 
   const filteredSkus =
     selectedCategory === 'All'
       ? skus
       : skus.filter((s) => s.category === selectedCategory);
+
+  const ledgerQuery = ledgerSearch.trim().toLowerCase();
+  const ledgerSkus = filteredSkus.filter((s) => {
+    if (!ledgerQuery) return true;
+    return (
+      s.name.toLowerCase().includes(ledgerQuery) ||
+      s.producer.toLowerCase().includes(ledgerQuery) ||
+      s.barcode.toLowerCase().includes(ledgerQuery) ||
+      s.activeBatchId.toLowerCase().includes(ledgerQuery) ||
+      s.fssaiLicense.toLowerCase().includes(ledgerQuery) ||
+      s.reportId.toLowerCase().includes(ledgerQuery)
+    );
+  });
+
+  const trustMetrics = computeLiveTrustMetrics({
+    skus,
+    reports: indexEntries,
+    failWallEntries,
+    recalls,
+    externalRecalls,
+  });
 
   const featuredHeroSku = skus[0];
 
@@ -621,6 +671,318 @@ export function StorefrontSection({
                 </p>
               </div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Full Verified Products & Verification Details Section */}
+      <section
+        id="verified-product-ledger"
+        className="max-w-[1200px] mx-auto px-4 sm:px-6 space-y-8"
+      >
+        <div className="bg-[#FAF8F4] border border-[#E2DDD3] rounded-2xl p-6 sm:p-8 space-y-6">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 border-b border-[#E2DDD3] pb-6">
+            <div className="space-y-2 max-w-2xl">
+              <p className="text-xs font-semibold text-[#112E24] inline-flex items-center gap-1.5">
+                <Award className="w-4 h-4" aria-hidden="true" />
+                Live Database Product &amp; Certificate Directory
+              </p>
+              <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[#2B151B] text-balance">
+                Every Verified Product &amp;{' '}
+                <span className="italic font-normal text-[#112E24]">
+                  Complete Safety Proof
+                </span>
+              </h2>
+              <p className="text-xs sm:text-sm text-[#5A625D] leading-relaxed">
+                Complete inspection sheet for all {skus.length} verified retail
+                products and {indexEntries.length} published reports stored in
+                Supabase—including exact batch codes, FSSAI licence numbers,
+                laboratory/registry certificates, safety check readings, and
+                direct QR links.
+              </p>
+            </div>
+
+            <div className="relative self-start lg:self-auto">
+              <Search
+                className="w-3.5 h-3.5 text-[#5A625D] absolute left-3 top-1/2 -translate-y-1/2"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={ledgerSearch}
+                onChange={(e) => setLedgerSearch(e.target.value)}
+                placeholder="Search product, FSSAI, batch, barcode…"
+                aria-label="Filter verified product ledger"
+                className="pl-8 pr-3 py-2 text-xs bg-white border border-[#E2DDD3] rounded-lg text-[#171D1A] w-72"
+              />
+            </div>
+          </div>
+
+          {/* Dynamic Verified Trust Badges Banner from Live Supabase Counts */}
+          {trustMetrics.badges.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {trustMetrics.badges.map((badge) => (
+                <div
+                  key={badge.id}
+                  className="bg-white border border-[#E2DDD3] rounded-xl p-4 flex items-start gap-3"
+                >
+                  <div className="w-8 h-8 rounded-lg bg-[#112E24]/8 border border-[#112E24]/15 flex items-center justify-center shrink-0 text-[#112E24]">
+                    {badge.id === 'nabl-lab' ? (
+                      <FlaskConical className="w-4 h-4" aria-hidden="true" />
+                    ) : badge.id === 'batch-validated' ? (
+                      <QrCode className="w-4 h-4" aria-hidden="true" />
+                    ) : badge.id === 'fssai-checked' ? (
+                      <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-[11px] font-semibold uppercase tracking-wide text-[#B87333] block">
+                      {badge.label}
+                    </span>
+                    <span className="font-mono text-xs font-semibold text-[#171D1A] tabular-nums block mt-0.5">
+                      {badge.countDisplay}
+                    </span>
+                    <span className="text-[11px] text-[#5A625D] block mt-0.5">
+                      {badge.sublabel}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Product Dossiers with Full Details Inline */}
+          <div className="space-y-5">
+            {ledgerSkus.map((sku) => {
+              const linkedReport = indexEntries.find(
+                (r) =>
+                  r.reportId === sku.reportId ||
+                  r.verifeastSkuId === sku.id ||
+                  (r.barcode && r.barcode === sku.barcode)
+              );
+              const checks =
+                linkedReport?.keyMetrics?.length
+                  ? linkedReport.keyMetrics
+                  : sku.labParameters;
+              const passedChecks = checks.filter((c) => c.passed).length;
+              const hasFssai = isValidFssaiLicense(sku.fssaiLicense);
+              const hasNabl = isNablRecord(
+                linkedReport?.nablLab ?? sku.nablLabName,
+                linkedReport?.nablCertNo ?? sku.nablCertNo
+              );
+              const verdict = linkedReport?.verdict ?? 'Verified Pass';
+
+              return (
+                <article
+                  key={sku.id}
+                  className="bg-white border border-[#E2DDD3] rounded-xl p-5 sm:p-6 space-y-5"
+                >
+                  <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
+                    <div className="flex items-start gap-4 min-w-0 flex-1">
+                      <button
+                        type="button"
+                        onClick={() => onSelectSku(sku)}
+                        className="w-20 h-20 rounded-lg overflow-hidden border border-[#E2DDD3] bg-[#F5F2EB] shrink-0 cursor-pointer"
+                      >
+                        <ApothecaryImage
+                          src={sku.imageUrl}
+                          alt={sku.name}
+                          category={sku.category}
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+
+                      <div className="space-y-2 min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#5A625D]">
+                          <span className="font-semibold text-[#112E24]">
+                            {sku.category}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>{sku.weight}</span>
+                          <span aria-hidden="true">·</span>
+                          <VerdictText verdict={verdict} />
+                        </div>
+
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() => onSelectSku(sku)}
+                            className="text-left cursor-pointer group"
+                          >
+                            <h3 className="font-display text-xl font-semibold text-[#2B151B] group-hover:underline">
+                              {sku.name}
+                            </h3>
+                          </button>
+                          <p className="text-xs text-[#5A625D] mt-0.5">
+                            {sku.producer} · {sku.origin}
+                          </p>
+                        </div>
+
+                        <p className="text-xs text-[#5A625D] leading-relaxed">
+                          {sku.tastingNotes}
+                        </p>
+
+                        {/* Per-product verified trust badges */}
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-[#112E24]/8 text-[#112E24] border border-[#112E24]/20 rounded-md">
+                            <QrCode className="w-3 h-3" aria-hidden="true" />
+                            Batch-Validated ({sku.activeBatchId})
+                          </span>
+                          {hasFssai && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-[#F5F2EB] text-[#2B151B] border border-[#E2DDD3] rounded-md font-mono tabular-nums">
+                              <ShieldCheck className="w-3 h-3 text-[#112E24]" aria-hidden="true" />
+                              FSSAI-Checked ({sku.fssaiLicense})
+                            </span>
+                          )}
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-[#F5F2EB] text-[#2B151B] border border-[#E2DDD3] rounded-md">
+                            <FlaskConical className="w-3 h-3 text-[#112E24]" aria-hidden="true" />
+                            {hasNabl
+                              ? `NABL-Accredited (${sku.nablCertNo})`
+                              : `Registry & Lab Audited (${passedChecks}/${checks.length} Passed)`}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex sm:flex-row lg:flex-col items-center lg:items-end justify-between gap-4 shrink-0 border-t lg:border-t-0 pt-4 lg:pt-0 border-[#E2DDD3]">
+                      <BatchQrCode
+                        hash={sku.qrVerificationHash}
+                        verifyCode={sku.activeBatchId}
+                        size={72}
+                        showLink
+                        linkLabel="Open Product →"
+                      />
+                      <div className="text-right space-y-1">
+                        <span className="font-mono text-lg font-semibold text-[#171D1A] tabular-nums block">
+                          ₹{sku.priceInr.toLocaleString('en-IN')}
+                        </span>
+                        <span className="text-[11px] text-[#5A625D] tabular-nums block">
+                          Refill ₹
+                          {Math.round(
+                            sku.priceInr * (1 - sku.subscriptionDiscountPct / 100)
+                          ).toLocaleString('en-IN')}{' '}
+                          ({sku.recommendedCadenceDays}d)
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Full Verification Metadata Grid */}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 p-3.5 bg-[#FAF8F4] border border-[#E2DDD3] rounded-lg text-xs">
+                    <div>
+                      <span className="text-[#5A625D] block text-[11px]">EAN-13 Barcode</span>
+                      <span className="font-mono font-semibold text-[#171D1A] tabular-nums">
+                        {sku.barcode}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[#5A625D] block text-[11px]">Batch / Lot Code</span>
+                      <span className="font-mono font-semibold text-[#171D1A] tabular-nums">
+                        {sku.activeBatchId}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[#5A625D] block text-[11px]">Packed · Best Before</span>
+                      <span className="font-mono text-[#171D1A] tabular-nums">
+                        {sku.packingDate} · {sku.bestBeforeDate}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[#5A625D] block text-[11px]">FSSAI Licence</span>
+                      <span className="font-mono font-semibold text-[#112E24] tabular-nums">
+                        {sku.fssaiLicense}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[#5A625D] block text-[11px]">Verified By</span>
+                      <span className="font-medium text-[#171D1A] block truncate" title={linkedReport?.nablLab ?? sku.nablLabName}>
+                        {linkedReport?.nablLab ?? sku.nablLabName}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[#5A625D] block text-[11px]">Report &amp; QR Hash</span>
+                      <span className="font-mono text-[#171D1A] tabular-nums block truncate">
+                        {sku.reportId} · {sku.qrVerificationHash}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Inline Safety & Purity Checks */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                    {checks.map((param) => (
+                      <div
+                        key={param.name}
+                        className="p-3 bg-[#FAF8F4] border border-[#E2DDD3] rounded-lg space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-[#171D1A]">
+                            {param.name}
+                          </span>
+                          <span className="inline-flex items-center gap-1 font-semibold text-[#112E24] shrink-0">
+                            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            {param.passed ? 'Pass' : 'Flagged'}
+                          </span>
+                        </div>
+                        <p className="text-[#5A625D] text-[11px]">{param.measured}</p>
+                        <p className="font-mono text-[10px] text-[#5A625D] pt-0.5">
+                          {param.method} · Limit: {param.limit}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#E2DDD3]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetReport: LabReportRecord = linkedReport ?? {
+                            reportId: sku.reportId,
+                            brandName: sku.producer,
+                            productName: sku.name,
+                            barcode: sku.barcode,
+                            category: sku.category,
+                            procurementSource: sku.nablLabName,
+                            batchSampled: sku.activeBatchId,
+                            testedDate: sku.packingDate,
+                            nablLab: sku.nablLabName,
+                            nablCertNo: sku.nablCertNo,
+                            verdict: 'Verified Pass',
+                            fssaiLicense: sku.fssaiLicense,
+                            verifeastSkuId: sku.id,
+                            summaryFinding: sku.tastingNotes,
+                            keyMetrics: sku.labParameters,
+                          };
+                          onViewLabReport(targetReport, sku);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#112E24] bg-[#FAF8F4] border border-[#E2DDD3] hover:border-[#112E24] rounded-lg cursor-pointer"
+                      >
+                        <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Inspect Live Report ({sku.reportId})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onSelectSku(sku)}
+                        className="px-3.5 py-2 text-xs font-medium text-[#2B151B] bg-white border border-[#E2DDD3] hover:border-[#112E24] rounded-lg cursor-pointer"
+                      >
+                        Open Dossier &amp; Trend Chart
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onQuickAdd(sku)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#112E24] hover:bg-[#0A2018] text-[#FAF8F4] rounded-lg cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Add Batch {sku.activeBatchId}</span>
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </div>
       </section>

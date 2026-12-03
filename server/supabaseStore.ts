@@ -51,6 +51,28 @@ export function isSupabaseConfigured(): boolean {
   return resolveSupabaseConfig() !== null;
 }
 
+class SupabaseSchemaNotInitializedError extends Error {
+  constructor(table: string) {
+    super(`Supabase table public.${table} is not initialized yet (PGRST205).`);
+    this.name = 'SupabaseSchemaNotInitializedError';
+  }
+}
+
+let schemaNotInitializedWarned = false;
+
+function handleSchemaNotInitialized(err: unknown): boolean {
+  if (err instanceof SupabaseSchemaNotInitializedError) {
+    if (!schemaNotInitializedWarned) {
+      schemaNotInitializedWarned = true;
+      console.info(
+        'Supabase connected; run supabase/schema.sql in your Supabase SQL Editor to activate cloud PostgreSQL sync.'
+      );
+    }
+    return true;
+  }
+  return false;
+}
+
 async function sbRequest<T>(
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   table: string,
@@ -84,6 +106,9 @@ async function sbRequest<T>(
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
+    if (res.status === 404 && errText.includes('PGRST205')) {
+      throw new SupabaseSchemaNotInitializedError(table);
+    }
     throw new Error(
       `Supabase ${method} ${table} failed (${res.status}): ${errText.slice(0, 180)}`
     );
@@ -129,6 +154,19 @@ export async function supabaseDelete(
 export async function syncRegistryToSupabase(db: DatabaseSync): Promise<void> {
   if (!isSupabaseConfigured()) return;
 
+  const existingSkuImages = new Map<string, string>();
+  const existingSkus =
+    (await sbRequest<Array<{ id: string; image_url: string | null }>>(
+      'GET',
+      'verified_skus',
+      { query: 'select=id,image_url' }
+    ).catch(() => null)) ?? [];
+  for (const row of existingSkus) {
+    if (row.image_url && row.image_url.startsWith('https://')) {
+      existingSkuImages.set(row.id, row.image_url);
+    }
+  }
+
   const skus = listVerifiedSkus(db).map((s) => ({
     id: s.id,
     name: s.name,
@@ -149,7 +187,7 @@ export async function syncRegistryToSupabase(db: DatabaseSync): Promise<void> {
     report_id: s.reportId,
     qr_verification_hash: s.qrVerificationHash,
     fssai_license: s.fssaiLicense,
-    image_url: s.imageUrl ?? null,
+    image_url: existingSkuImages.get(s.id) ?? s.imageUrl ?? null,
     tasting_notes: s.tastingNotes,
     lab_parameters_json: s.labParameters,
   }));
@@ -449,6 +487,7 @@ export async function hydrateFromSupabaseOnBoot(db: DatabaseSync): Promise<void>
     await syncRegistryToSupabase(db);
     console.log('Supabase PostgreSQL sync completed cleanly.');
   } catch (err) {
+    if (handleSchemaNotInitialized(err)) return;
     console.warn('Supabase boot sync warning:', err instanceof Error ? err.message : err);
   }
 }
@@ -456,6 +495,7 @@ export async function hydrateFromSupabaseOnBoot(db: DatabaseSync): Promise<void>
 export function runSupabaseSync(fn: () => Promise<void>) {
   if (!isSupabaseConfigured()) return;
   void fn().catch((err) => {
+    if (handleSchemaNotInitialized(err)) return;
     console.warn('Supabase mutation sync warning:', err instanceof Error ? err.message : err);
   });
 }

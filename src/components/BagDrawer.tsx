@@ -100,10 +100,17 @@ export function BagDrawer({
   );
 
   useEffect(() => {
-    if (open && profile?.defaultPincode) {
+    if (!profile) {
+      setPincode('');
+      setSelectedMethodId('');
+      setPaymentMethod('UPI');
+      setConfirmedOrder(null);
+      return;
+    }
+    if (open && profile.defaultPincode) {
       setPincode(profile.defaultPincode);
     }
-  }, [open, profile?.defaultPincode]);
+  }, [open, profile]);
 
   useEffect(() => {
     if (defaultPm && !selectedMethodId && paymentMethod !== 'COD') {

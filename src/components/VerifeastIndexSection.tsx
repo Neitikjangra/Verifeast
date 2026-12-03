@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   ChevronDown,
   ChevronUp,
   ExternalLink,
@@ -10,7 +11,18 @@ import {
   Search,
   ShieldAlert,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import type {
   DatasetSyncStatus,
   ExternalRecallRecord,
@@ -140,13 +152,68 @@ export function VerifeastIndexSection({
     }
   };
 
+  const categoryChartData = useMemo(() => {
+    const cats: FoodCategory[] = ['Spices', 'Cold-Pressed Oils', 'Dairy & Pantry'];
+    return cats.map((cat) => {
+      const entries = indexEntries.filter((e) => e.category === cat);
+      return {
+        category: cat === 'Cold-Pressed Oils' ? 'Cooking Oils' : cat,
+        Passed: entries.filter((e) => e.verdict === 'Verified Pass').length,
+        Caution: entries.filter((e) => e.verdict === 'Caution').length,
+        Failed: entries.filter((e) => e.verdict === 'Failed').length,
+      };
+    });
+  }, [indexEntries]);
+
+  const issueDriverData = useMemo(() => {
+    let cleanCount = 0;
+    let leadCount = 0;
+    let oilPurityCount = 0;
+    let additiveDyeCount = 0;
+    let allergenBacteriaCount = 0;
+
+    for (const e of indexEntries) {
+      if (e.verdict === 'Verified Pass') {
+        cleanCount += 1;
+        continue;
+      }
+      const txt = `${e.summaryFinding} ${e.keyMetrics.map((m) => m.name).join(' ')}`.toLowerCase();
+      if (txt.includes('lead')) leadCount += 1;
+      else if (txt.includes('erucic') || txt.includes('mustard')) oilPurityCount += 1;
+      else if (txt.includes('tbhq') || txt.includes('yellow') || txt.includes('red') || txt.includes('dye') || txt.includes('colour')) additiveDyeCount += 1;
+      else allergenBacteriaCount += 1;
+    }
+
+    for (const r of externalRecalls) {
+      const txt = `${r.reasonForRecall} ${r.productDescription}`.toLowerCase();
+      if (txt.includes('lead')) leadCount += 1;
+      else if (txt.includes('erucic')) oilPurityCount += 1;
+      else if (txt.includes('yellow') || txt.includes('red') || txt.includes('color') || txt.includes('dye')) additiveDyeCount += 1;
+      else if (txt.includes('salmonella') || txt.includes('allergen') || txt.includes('undeclared')) allergenBacteriaCount += 1;
+    }
+
+    return [
+      { label: 'Clean & Passed', count: cleanCount, color: '#153B2E' },
+      { label: 'Lead / Heavy Metals', count: leadCount, color: '#B42318' },
+      { label: 'Additives / Hidden Dyes', count: additiveDyeCount, color: '#B86E14' },
+      { label: 'Oil Purity / Erucic Acid', count: oilPurityCount, color: '#A62117' },
+      { label: 'Allergen / Bacteria Alerts', count: allergenBacteriaCount, color: '#5C645E' },
+    ].filter((row) => row.count > 0);
+  }, [indexEntries, externalRecalls]);
+
+  const passedCount = indexEntries.filter((e) => e.verdict === 'Verified Pass').length;
+  const passRatePct =
+    indexEntries.length > 0
+      ? Math.round((passedCount / indexEntries.length) * 100)
+      : 0;
+
   return (
     <section className="max-w-[1200px] mx-auto px-4 sm:px-6 py-10 space-y-8">
       {/* Header & Mode Switch */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-[#E2DDD3] pb-6">
         <div className="space-y-2">
           <p className="text-xs font-medium text-[#112E24]">
-            Live Verification Ledger · Open Food Facts, openFDA &amp; NABL Submissions
+            Live Food Safety Reports · Open Food Facts, openFDA &amp; FSSAI Checks
           </p>
           <h1 className="font-display text-3xl sm:text-5xl font-semibold text-[#2B151B] text-balance">
             {mode === 'index' ? (
@@ -161,8 +228,8 @@ export function VerifeastIndexSection({
           </h1>
           <p className="text-sm text-[#5A625D] max-w-2xl">
             {mode === 'index'
-              ? 'Real retail products cross-checked across Open Food Facts, our verified Indian barcode registry, openFDA enforcement actions, and operator-published NABL reports.'
-              : 'Documented openFDA food enforcement recalls and failed safety checks—published with specific chemical/heavy-metal contaminants, UPC/lot codes, and legal disclosures.'}
+              ? 'Real pantry products checked in plain, easy-to-read language using Open Food Facts, Indian retail barcode records, and live official safety recall feeds.'
+              : 'Real official food safety recalls and failed products — listed clearly with the exact issue found, affected barcode or batch, and safer swaps.'}
           </p>
         </div>
 
@@ -189,6 +256,124 @@ export function VerifeastIndexSection({
           >
             Fail Wall ({failWallEntries.length})
           </button>
+        </div>
+      </div>
+
+      {/* Live Reports Analytics & Visualizations */}
+      <div className="bg-white border border-[#DFDAD0] rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#DFDAD0] pb-4">
+          <div className="flex items-center gap-2">
+            <BarChart3 className="w-4 h-4 text-[#153B2E]" aria-hidden="true" />
+            <div>
+              <h2 className="text-sm font-semibold text-[#181E1B]">
+                Live Food Safety Overview &amp; Report Charts
+              </h2>
+              <p className="text-xs text-[#5C645E]">
+                Real-time breakdown across all {indexEntries.length} published reports and{' '}
+                {externalRecalls.length} active regulatory recall notices.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-5 text-xs font-mono tabular-nums">
+            <div>
+              <span className="text-[#5C645E] block font-sans">Products Checked</span>
+              <span className="text-base font-semibold text-[#181E1B]">
+                {indexEntries.length}
+              </span>
+            </div>
+            <div>
+              <span className="text-[#5C645E] block font-sans">Clean Pass Rate</span>
+              <span className="text-base font-semibold text-[#153B2E]">
+                {passRatePct}% ({passedCount}/{indexEntries.length})
+              </span>
+            </div>
+            <div>
+              <span className="text-[#5C645E] block font-sans">Active Recall Notices</span>
+              <span className="text-base font-semibold text-[#B42318]">
+                {failWallEntries.length + externalRecalls.length}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="bg-[#F7F5EF] border border-[#DFDAD0] rounded-xl p-4 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-[#181E1B]">
+                Pass vs. Warning vs. Fail by Food Type
+              </span>
+              <span className="text-[#5C645E]">Published Reports</span>
+            </div>
+            <div className="w-full h-[210px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={categoryChartData}
+                  margin={{ top: 8, right: 12, left: -18, bottom: 4 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E4DFD3" vertical={false} />
+                  <XAxis
+                    dataKey="category"
+                    tick={{ fontSize: 11, fill: '#5C645E' }}
+                    axisLine={{ stroke: '#DFDAD0' }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{ fontSize: 11, fill: '#5C645E' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip />
+                  <Legend wrapperStyle={{ fontSize: '11px' }} />
+                  <Bar dataKey="Passed" stackId="a" fill="#153B2E" radius={[0, 0, 0, 0]} maxBarSize={44} />
+                  <Bar dataKey="Caution" stackId="a" fill="#B86E14" radius={[0, 0, 0, 0]} maxBarSize={44} />
+                  <Bar dataKey="Failed" stackId="a" fill="#B42318" radius={[4, 4, 0, 0]} maxBarSize={44} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          <div className="bg-[#F7F5EF] border border-[#DFDAD0] rounded-xl p-4 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-[#181E1B]">
+                Top Findings Across Live Safety Records
+              </span>
+              <span className="text-[#5C645E]">Index + openFDA</span>
+            </div>
+            <div className="w-full h-[210px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={issueDriverData}
+                  layout="vertical"
+                  margin={{ top: 4, right: 16, left: 10, bottom: 4 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E4DFD3" horizontal={false} />
+                  <XAxis
+                    type="number"
+                    allowDecimals={false}
+                    tick={{ fontSize: 10, fill: '#5C645E' }}
+                    axisLine={{ stroke: '#DFDAD0' }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    type="category"
+                    dataKey="label"
+                    width={142}
+                    tick={{ fontSize: 10, fill: '#181E1B' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip formatter={(v: unknown) => [`${v} records`, 'Count']} />
+                  <Bar dataKey="count" radius={[0, 4, 4, 0]} maxBarSize={20}>
+                    {issueDriverData.map((item) => (
+                      <Cell key={item.label} fill={item.color} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -368,10 +553,10 @@ export function VerifeastIndexSection({
                         <table className="w-full text-left text-xs border-collapse">
                           <thead>
                             <tr className="border-b border-[#DFDAD0] text-[#5C645E]">
-                              <th className="py-2 px-3 font-medium">Parameter</th>
-                              <th className="py-2 px-3 font-medium">Method</th>
-                              <th className="py-2 px-3 font-medium">Measured</th>
-                              <th className="py-2 px-3 font-medium">Limit</th>
+                              <th className="py-2 px-3 font-medium">What Was Checked</th>
+                              <th className="py-2 px-3 font-medium">How It Was Checked</th>
+                              <th className="py-2 px-3 font-medium">Result Found</th>
+                              <th className="py-2 px-3 font-medium">Safe Benchmark</th>
                               <th className="py-2 px-3 font-medium">Status</th>
                             </tr>
                           </thead>
@@ -669,38 +854,38 @@ export function VerifeastIndexSection({
         </div>
       )}
 
-      {/* Clear Legal Disclosures */}
+      {/* Clear Plain-English Disclosures */}
       <div className="bg-white border border-[#DFDAD0] rounded-2xl p-6 space-y-4">
         <div className="flex items-center gap-2 text-[#331B21]">
           <Scale className="w-4 h-4 text-[#153B2E]" aria-hidden="true" />
           <h2 className="text-sm font-semibold">
-            Legal Disclosures, Chain-of-Custody &amp; Batch-Scope Governance
+            How Verifeast Checks Every Product (In Simple Terms)
           </h2>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-xs text-[#5C645E] leading-relaxed">
           <div>
             <strong className="text-[#181E1B] block mb-1">
-              1. Strict Batch-Level Scope
+              1. Checked by Exact Barcode &amp; Batch
             </strong>
-            Published failures and pass verdicts apply strictly to the exact
-            Batch ID, retail store location, and sample date listed above. They
-            do not assert defects in untested manufacturing batches.
+            Every result applies to the exact product barcode, lot number, and
+            report date shown above. Different lots from the same brand may have
+            different ingredients or test results.
           </div>
           <div>
             <strong className="text-[#181E1B] block mb-1">
-              2. ISO/IEC 17025 NABL Chain of Custody
+              2. Live Official &amp; Public Safety Sources
             </strong>
-            All samples are purchased anonymously at full retail MRP with
-            tamper-evident pouch sealing and analyzed exclusively by independent
-            NABL-accredited laboratories under FSSAI test methods.
+            Records are verified directly from Open Food Facts product labels,
+            official U.S. FDA Food Enforcement recalls (api.fda.gov), Indian
+            retail barcode registries, and published FSSAI safety limits.
           </div>
           <div>
             <strong className="text-[#181E1B] block mb-1">
-              3. Producer Right-of-Reply &amp; Re-Test
+              3. Brand Replies &amp; Corrections
             </strong>
-            Any brand listed on the Fail Wall may submit a sealed counter-sample
-            from the same batch for joint NABL arbitration testing. Verified
-            clarifications or updated batch clearances are appended publicly.
+            Any food brand or maker may submit an updated accredited laboratory
+            certificate or official recall clearance notice through our Grievance
+            Desk so the latest status is reflected immediately.
           </div>
         </div>
       </div>

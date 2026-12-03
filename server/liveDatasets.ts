@@ -10,6 +10,7 @@ import {
   upsertExternalCatalogBatch,
   upsertExternalRecallsBatch,
 } from './db.ts';
+import { getSupabaseAdmin, isPostgrestSchemaMissing } from './supabaseClient.ts';
 
 function parseCsvLine(line: string): string[] {
   const out: string[] = [];
@@ -108,9 +109,9 @@ function containsGheeOrHoney(text: string): boolean {
   return /\b(ghee|honey)\b/i.test(text);
 }
 
-export async function syncHuggingFacePackSenseIndia(
-  db: DatabaseSync
-): Promise<number> {
+export async function fetchHuggingFacePackSenseIndiaRows(): Promise<
+  ExternalCatalogRecord[]
+> {
   const url =
     'https://huggingface.co/datasets/PackSense/packsense-india/resolve/main/india_products.csv';
   const res = await fetch(url, {
@@ -122,7 +123,7 @@ export async function syncHuggingFacePackSenseIndia(
   }
   const csv = await res.text();
   const lines = csv.split(/\r?\n/);
-  if (lines.length < 2) return 0;
+  if (lines.length < 2) return [];
 
   const hdr = parseCsvLine(lines[0]);
   const idx = Object.fromEntries(hdr.map((h, i) => [h, i]));
@@ -181,7 +182,13 @@ export async function syncHuggingFacePackSenseIndia(
     }
   }
 
-  const finalRows = [...prioritized.slice(0, 2500), ...general].slice(0, 5000);
+  return [...prioritized.slice(0, 2500), ...general].slice(0, 5000);
+}
+
+export async function syncHuggingFacePackSenseIndia(
+  db: DatabaseSync
+): Promise<number> {
+  const finalRows = await fetchHuggingFacePackSenseIndiaRows();
   if (finalRows.length > 0) {
     upsertExternalCatalogBatch(db, finalRows);
     upsertDatasetSyncMeta(db, {
@@ -196,11 +203,11 @@ export async function syncHuggingFacePackSenseIndia(
   return finalRows.length;
 }
 
-export async function syncKaggleIndianDatasets(
-  db: DatabaseSync
-): Promise<{ bigBasketCount: number; packagedFoodsCount: number }> {
-  // 1. Kaggle: chinmayshanbhag/big-basket-products
-  let bigBasketCount = 0;
+export async function fetchKaggleIndianDatasetsRows(): Promise<{
+  bigBasketRows: ExternalCatalogRecord[];
+  packagedFoodsRows: ExternalCatalogRecord[];
+}> {
+  const bigBasketRows: ExternalCatalogRecord[] = [];
   try {
     const bbRes = await fetch(
       'https://www.kaggle.com/api/v1/datasets/download/chinmayshanbhag/big-basket-products',
@@ -213,8 +220,7 @@ export async function syncKaggleIndianDatasets(
         const lines = csvFile.text.split(/\r?\n/);
         const hdr = parseCsvLine(lines[0] ?? '');
         const idx = Object.fromEntries(hdr.map((h, i) => [h, i]));
-        const rows: ExternalCatalogRecord[] = [];
-        for (let i = 1; i < lines.length && rows.length < 2500; i++) {
+        for (let i = 1; i < lines.length && bigBasketRows.length < 2500; i++) {
           if (!lines[i]) continue;
           const cols = parseCsvLine(lines[i]);
           const productName = (cols[idx.ProductName] ?? '').trim();
@@ -234,7 +240,7 @@ export async function syncKaggleIndianDatasets(
             continue;
           }
           const price = Number(cols[idx.DiscountPrice] || cols[idx.Price]);
-          rows.push({
+          bigBasketRows.push({
             id: `kg-bb-${i}`,
             source: 'Kaggle:BigBasket-Products',
             productName: productName.slice(0, 120),
@@ -246,27 +252,13 @@ export async function syncKaggleIndianDatasets(
             sourceUrl: (cols[idx.Absolute_Url] ?? '').trim() || undefined,
           });
         }
-        if (rows.length > 0) {
-          upsertExternalCatalogBatch(db, rows);
-          bigBasketCount = rows.length;
-          upsertDatasetSyncMeta(db, {
-            datasetKey: 'kaggle-bigbasket-products',
-            label: 'Indian Retail Grocery Catalogue (BigBasket)',
-            sourcePlatform: 'Kaggle',
-            recordCount: rows.length,
-            lastSyncedAt: new Date().toISOString(),
-            sourceUrl:
-              'https://www.kaggle.com/datasets/chinmayshanbhag/big-basket-products',
-          });
-        }
       }
     }
   } catch (err) {
     console.warn('Kaggle BigBasket sync warning:', err);
   }
 
-  // 2. Kaggle: lalit7881/indian-packaged-foods-nutritional-dataset-2026
-  let packagedFoodsCount = 0;
+  const packagedFoodsRows: ExternalCatalogRecord[] = [];
   try {
     const nfRes = await fetch(
       'https://www.kaggle.com/api/v1/datasets/download/lalit7881/indian-packaged-foods-nutritional-dataset-2026',
@@ -279,7 +271,6 @@ export async function syncKaggleIndianDatasets(
         const lines = csvFile.text.split(/\r?\n/);
         const hdr = parseCsvLine(lines[0] ?? '');
         const idx = Object.fromEntries(hdr.map((h, i) => [h, i]));
-        const rows: ExternalCatalogRecord[] = [];
         for (let i = 1; i < lines.length; i++) {
           if (!lines[i]) continue;
           const cols = parseCsvLine(lines[i]);
@@ -294,7 +285,7 @@ export async function syncKaggleIndianDatasets(
           }
           const price = Number(cols[idx.Price_INR]);
           const serving = (cols[idx.Serving_Size_g] ?? '').trim();
-          rows.push({
+          packagedFoodsRows.push({
             id: `kg-nf-${i}`,
             source: 'Kaggle:Indian-Packaged-Foods-2026',
             productName: productName.slice(0, 120),
@@ -308,26 +299,51 @@ export async function syncKaggleIndianDatasets(
               'https://www.kaggle.com/datasets/lalit7881/indian-packaged-foods-nutritional-dataset-2026',
           });
         }
-        if (rows.length > 0) {
-          upsertExternalCatalogBatch(db, rows);
-          packagedFoodsCount = rows.length;
-          upsertDatasetSyncMeta(db, {
-            datasetKey: 'kaggle-indian-packaged-2026',
-            label: 'Indian Packaged Foods & Ingredients (2026)',
-            sourcePlatform: 'Kaggle',
-            recordCount: rows.length,
-            lastSyncedAt: new Date().toISOString(),
-            sourceUrl:
-              'https://www.kaggle.com/datasets/lalit7881/indian-packaged-foods-nutritional-dataset-2026',
-          });
-        }
       }
     }
   } catch (err) {
     console.warn('Kaggle Packaged Foods 2026 sync warning:', err);
   }
 
-  return { bigBasketCount, packagedFoodsCount };
+  return { bigBasketRows, packagedFoodsRows };
+}
+
+export async function syncKaggleIndianDatasets(
+  db: DatabaseSync
+): Promise<{ bigBasketCount: number; packagedFoodsCount: number }> {
+  const { bigBasketRows, packagedFoodsRows } =
+    await fetchKaggleIndianDatasetsRows();
+
+  if (bigBasketRows.length > 0) {
+    upsertExternalCatalogBatch(db, bigBasketRows);
+    upsertDatasetSyncMeta(db, {
+      datasetKey: 'kaggle-bigbasket-products',
+      label: 'Indian Retail Grocery Catalogue (BigBasket)',
+      sourcePlatform: 'Kaggle',
+      recordCount: bigBasketRows.length,
+      lastSyncedAt: new Date().toISOString(),
+      sourceUrl:
+        'https://www.kaggle.com/datasets/chinmayshanbhag/big-basket-products',
+    });
+  }
+
+  if (packagedFoodsRows.length > 0) {
+    upsertExternalCatalogBatch(db, packagedFoodsRows);
+    upsertDatasetSyncMeta(db, {
+      datasetKey: 'kaggle-indian-packaged-2026',
+      label: 'Indian Packaged Foods & Ingredients (2026)',
+      sourcePlatform: 'Kaggle',
+      recordCount: packagedFoodsRows.length,
+      lastSyncedAt: new Date().toISOString(),
+      sourceUrl:
+        'https://www.kaggle.com/datasets/lalit7881/indian-packaged-foods-nutritional-dataset-2026',
+    });
+  }
+
+  return {
+    bigBasketCount: bigBasketRows.length,
+    packagedFoodsCount: packagedFoodsRows.length,
+  };
 }
 
 function formatFdaDate(raw: string): string {
@@ -345,9 +361,9 @@ function formatFdaDate(raw: string): string {
   return raw;
 }
 
-export async function syncOpenFdaFoodRecalls(
-  db: DatabaseSync
-): Promise<number> {
+export async function fetchOpenFdaFoodRecallsRows(): Promise<
+  ExternalRecallRecord[]
+> {
   const endpoints = [
     'https://api.fda.gov/food/enforcement.json?search=product_description:(turmeric+OR+cinnamon+OR+chili+OR+chilli+OR+pepper+OR+cumin+OR+spice)+AND+reason_for_recall:(lead+OR+salmonella+OR+dye+OR+aflatoxin+OR+undeclared)&sort=report_date:desc&limit=10',
     'https://api.fda.gov/food/enforcement.json?search=product_description:(mustard+OR+sesame+OR+groundnut+OR+coconut+OR+oil)+AND+reason_for_recall:(erucic+OR+salmonella+OR+lead+OR+aflatoxin+OR+undeclared+OR+adulterated)&sort=report_date:desc&limit=10',
@@ -402,7 +418,13 @@ export async function syncOpenFdaFoodRecalls(
     }
   }
 
-  const rows = Array.from(collected.values());
+  return Array.from(collected.values());
+}
+
+export async function syncOpenFdaFoodRecalls(
+  db: DatabaseSync
+): Promise<number> {
+  const rows = await fetchOpenFdaFoodRecallsRows();
   if (rows.length > 0) {
     upsertExternalRecallsBatch(db, rows);
     upsertDatasetSyncMeta(db, {
@@ -424,7 +446,7 @@ export async function fetchLiveFdaRecallsByKeyword(
   const generic = new Set([
     'powder', 'pure', 'india', 'food', 'pack', 'chilli', 'chili', 'turmeric',
     'pepper', 'mustard', 'sesame', 'coconut', 'groundnut', 'oil', 'oils',
-    'spice', 'spices', 'masala', 'organic', 'natural', 'retail', 'brand', 'unknown',
+    'spice', 'spices', 'masala', 'organic', 'natural', 'brand', 'retail', 'unknown',
   ]);
   const cleanBrand = brandOrQuery.replace(/[^a-zA-Z0-9\s]/g, ' ').trim();
   const brandWords = cleanBrand
@@ -476,6 +498,187 @@ export async function fetchLiveFdaRecallsByKeyword(
   } catch {
     return [];
   }
+}
+
+async function upsertCatalogChunkedToSupabase(
+  rows: ExternalCatalogRecord[]
+): Promise<{ ok: boolean; missingTable: boolean }> {
+  const sb = getSupabaseAdmin();
+  if (!sb || rows.length === 0) return { ok: true, missingTable: false };
+
+  const syncedAtMs = Date.now();
+  const mapped = rows.map((r) => ({
+    id: r.id,
+    source: r.source,
+    barcode: r.barcode ?? null,
+    product_name: r.productName,
+    brand_name: r.brandName,
+    category: r.category,
+    sub_category: r.subCategory ?? null,
+    quantity: r.quantity ?? null,
+    price_inr: r.priceInr ?? null,
+    ingredients_text: r.ingredientsText ?? null,
+    nutri_score: r.nutriScore ?? null,
+    nova_group: r.novaGroup ?? null,
+    source_url: r.sourceUrl ?? null,
+    synced_at: syncedAtMs,
+  }));
+
+  for (let i = 0; i < mapped.length; i += 500) {
+    const { error } = await sb
+      .from('external_catalog')
+      .upsert(mapped.slice(i, i + 500), { onConflict: 'id' });
+    if (error) {
+      if (isPostgrestSchemaMissing(error)) {
+        return { ok: false, missingTable: true };
+      }
+      throw new Error(`Supabase external_catalog upsert failed: ${error.message}`);
+    }
+  }
+  return { ok: true, missingTable: false };
+}
+
+let supabaseSyncInFlight: Promise<void> | null = null;
+
+/**
+ * Syncs openFDA, Hugging Face PackSense India, and Kaggle datasets directly
+ * into Supabase PostgreSQL without opening or writing to local SQLite.
+ */
+export async function syncAllExternalDatasetsToSupabase(options?: {
+  force?: boolean;
+}): Promise<void> {
+  const sb = getSupabaseAdmin();
+  if (!sb) return;
+  if (supabaseSyncInFlight) return supabaseSyncInFlight;
+
+  const { data: existingMeta, error: metaErr } = await sb
+    .from('dataset_sync_meta')
+    .select('dataset_key, last_synced_at');
+  if (metaErr && !isPostgrestSchemaMissing(metaErr)) {
+    throw new Error(`Supabase dataset_sync_meta read error: ${metaErr.message}`);
+  }
+
+  const sixHoursAgo = Date.now() - 6 * 3600 * 1000;
+  const freshEnough =
+    !options?.force &&
+    Array.isArray(existingMeta) &&
+    existingMeta.length >= 3 &&
+    existingMeta.every((s) => Date.parse(String(s.last_synced_at)) > sixHoursAgo);
+
+  if (freshEnough) return;
+
+  supabaseSyncInFlight = (async () => {
+    try {
+      const [hfResult, kaggleResult, fdaResult] = await Promise.allSettled([
+        fetchHuggingFacePackSenseIndiaRows(),
+        fetchKaggleIndianDatasetsRows(),
+        fetchOpenFdaFoodRecallsRows(),
+      ]);
+
+      const nowIso = new Date().toISOString();
+      const metaRows: Array<Record<string, unknown>> = [];
+      let catalogMissingTable = false;
+
+      if (hfResult.status === 'fulfilled' && hfResult.value.length > 0) {
+        const res = await upsertCatalogChunkedToSupabase(hfResult.value);
+        if (res.missingTable) catalogMissingTable = true;
+        metaRows.push({
+          dataset_key: 'hf-packsense-india',
+          label: 'PackSense India Retail Barcode Catalogue',
+          source_platform: 'Hugging Face',
+          record_count: hfResult.value.length,
+          last_synced_at: nowIso,
+          source_url: 'https://huggingface.co/datasets/PackSense/packsense-india',
+        });
+      }
+
+      if (kaggleResult.status === 'fulfilled') {
+        const { bigBasketRows, packagedFoodsRows } = kaggleResult.value;
+        if (bigBasketRows.length > 0 && !catalogMissingTable) {
+          const res = await upsertCatalogChunkedToSupabase(bigBasketRows);
+          if (res.missingTable) catalogMissingTable = true;
+        }
+        if (bigBasketRows.length > 0) {
+          metaRows.push({
+            dataset_key: 'kaggle-bigbasket-products',
+            label: 'Indian Retail Grocery Catalogue (BigBasket)',
+            source_platform: 'Kaggle',
+            record_count: bigBasketRows.length,
+            last_synced_at: nowIso,
+            source_url:
+              'https://www.kaggle.com/datasets/chinmayshanbhag/big-basket-products',
+          });
+        }
+        if (packagedFoodsRows.length > 0 && !catalogMissingTable) {
+          const res = await upsertCatalogChunkedToSupabase(packagedFoodsRows);
+          if (res.missingTable) catalogMissingTable = true;
+        }
+        if (packagedFoodsRows.length > 0) {
+          metaRows.push({
+            dataset_key: 'kaggle-indian-packaged-2026',
+            label: 'Indian Packaged Foods & Ingredients (2026)',
+            source_platform: 'Kaggle',
+            record_count: packagedFoodsRows.length,
+            last_synced_at: nowIso,
+            source_url:
+              'https://www.kaggle.com/datasets/lalit7881/indian-packaged-foods-nutritional-dataset-2026',
+          });
+        }
+      }
+
+      if (fdaResult.status === 'fulfilled' && fdaResult.value.length > 0) {
+        const syncedAtMs = Date.now();
+        const { error: fdaErr } = await sb.from('external_recalls').upsert(
+          fdaResult.value.map((r) => ({
+            recall_number: r.recallNumber,
+            source: r.source,
+            recalling_firm: r.recallingFirm,
+            product_description: r.productDescription,
+            reason_for_recall: r.reasonForRecall,
+            classification: r.classification,
+            status: r.status,
+            report_date: r.reportDate,
+            code_info: r.codeInfo ?? null,
+            distribution_pattern: r.distributionPattern ?? null,
+            category: r.category,
+            source_url: r.sourceUrl,
+            synced_at: syncedAtMs,
+          })),
+          { onConflict: 'recall_number' }
+        );
+        if (fdaErr) {
+          throw new Error(`Supabase external_recalls upsert failed: ${fdaErr.message}`);
+        }
+        metaRows.push({
+          dataset_key: 'openfda-food-enforcement',
+          label: 'openFDA Official Food Enforcement Recalls',
+          source_platform: 'openFDA',
+          record_count: fdaResult.value.length,
+          last_synced_at: nowIso,
+          source_url: 'https://open.fda.gov/apis/food/enforcement/',
+        });
+      }
+
+      if (metaRows.length > 0) {
+        const { error: upErr } = await sb
+          .from('dataset_sync_meta')
+          .upsert(metaRows, { onConflict: 'dataset_key' });
+        if (upErr) {
+          throw new Error(`Supabase dataset_sync_meta upsert failed: ${upErr.message}`);
+        }
+      }
+
+      if (catalogMissingTable) {
+        console.warn(
+          'Supabase external_catalog table not found yet (PGRST205). Run updated supabase/schema.sql in Supabase SQL Editor.'
+        );
+      }
+    } finally {
+      supabaseSyncInFlight = null;
+    }
+  })();
+
+  return supabaseSyncInFlight;
 }
 
 let syncInFlight: Promise<void> | null = null;

@@ -11,7 +11,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { PASSPORT_SCAN_IMAGE, SAMPLE_SCAN_JARS } from '../data/verifeastData';
+import { LIVE_LOOKUP_BARCODES, PASSPORT_SCAN_IMAGE } from '../data/verifeastData';
 import type {
   DatasetSyncStatus,
   ExternalCatalogRecord,
@@ -307,7 +307,7 @@ export function PantryPassportSection({
               </button>
             </form>
             <p className="text-[11px] text-[#5C645E]">
-              Queries Verifeast&apos;s SQLite lab reports &amp; live Open Food
+              Queries Verifeast&apos;s Supabase lab reports &amp; live Open Food
               Facts global barcode API simultaneously.
             </p>
           </div>
@@ -474,7 +474,7 @@ export function PantryPassportSection({
               <p className="text-xs font-medium text-[#5C645E]">
                 Instant test lookups (DB + Live API)
               </p>
-              {SAMPLE_SCAN_JARS.map((sample) => (
+              {LIVE_LOOKUP_BARCODES.map((sample) => (
                 <button
                   key={sample.barcode}
                   type="button"
@@ -542,7 +542,7 @@ export function PantryPassportSection({
                     Safety Status &amp; Lab Proof
                   </span>
                   <span className="text-[#5C645E]">
-                    Matches SQLite NABL reports and live Open Food Facts data.
+                    Matches Supabase NABL reports and live Open Food Facts data.
                   </span>
                 </div>
                 <div>

@@ -264,11 +264,11 @@ export function ProductDetailModal({
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-[#E4DFD3] bg-[#F9F7F2] text-[#5C645E]">
-                      <th className="py-2.5 px-4 font-medium">Parameter</th>
-                      <th className="py-2.5 px-4 font-medium">Method</th>
-                      <th className="py-2.5 px-4 font-medium">Measured</th>
-                      <th className="py-2.5 px-4 font-medium">Standard</th>
-                      <th className="py-2.5 px-4 font-medium">Result</th>
+                      <th className="py-2.5 px-4 font-medium">What Was Checked</th>
+                      <th className="py-2.5 px-4 font-medium">How It Was Checked</th>
+                      <th className="py-2.5 px-4 font-medium">Result Found</th>
+                      <th className="py-2.5 px-4 font-medium">Safe Benchmark</th>
+                      <th className="py-2.5 px-4 font-medium">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E4DFD3]">

@@ -1,12 +1,30 @@
 import QRCode from 'qrcode';
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import type { FoodCategory } from '../types/verifeast';
+
+interface PublicQrContextValue {
+  publicAppUrl?: string;
+  onVerifyCode?: (code: string) => void;
+}
+
+export const PublicQrContext = createContext<PublicQrContextValue>({});
+
+function isPreviewProxyOrigin(origin: string): boolean {
+  const lower = origin.toLowerCase();
+  return (
+    lower.includes('aistudio') ||
+    lower.includes('ais-dev-') ||
+    lower.includes('ais-pre-') ||
+    lower.includes('.run.app')
+  );
+}
 
 interface BatchQrCodeProps {
   hash: string;
   verifyCode?: string;
   size?: number;
   showLink?: boolean;
+  linkLabel?: string;
 }
 
 export function BatchQrCode({
@@ -14,19 +32,44 @@ export function BatchQrCode({
   verifyCode,
   size = 84,
   showLink = false,
+  linkLabel = 'Open Product Directly →',
 }: BatchQrCodeProps) {
+  const { publicAppUrl, onVerifyCode } = useContext(PublicQrContext);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const code = verifyCode || hash;
   const verifyHref = `/?verify=${encodeURIComponent(code)}`;
 
+  const resolvedOrigin = (() => {
+    if (publicAppUrl && !isPreviewProxyOrigin(publicAppUrl)) {
+      return publicAppUrl.replace(/\/+$/, '');
+    }
+    if (typeof window !== 'undefined') {
+      const customOrigin = window.localStorage
+        .getItem('verifeast_public_url')
+        ?.trim()
+        .replace(/\/+$/, '');
+      if (
+        customOrigin &&
+        /^https?:\/\//i.test(customOrigin) &&
+        !isPreviewProxyOrigin(customOrigin)
+      ) {
+        return customOrigin;
+      }
+      if (!isPreviewProxyOrigin(window.location.origin)) {
+        return window.location.origin;
+      }
+    }
+    return '';
+  })();
+
+  const targetUrl = resolvedOrigin ? `${resolvedOrigin}${verifyHref}` : verifyHref;
+  const isExternalUrlReady = /^https?:\/\//i.test(targetUrl);
+
   useEffect(() => {
     let active = true;
-    const targetUrl =
-      typeof window !== 'undefined'
-        ? `${window.location.origin}${verifyHref}`
-        : verifyHref;
+    const qrPayload = isExternalUrlReady ? targetUrl : `verifeast://verify/${code}`;
 
-    QRCode.toDataURL(targetUrl, {
+    QRCode.toDataURL(qrPayload, {
       width: size * 2,
       margin: 1,
       errorCorrectionLevel: 'M',
@@ -45,10 +88,10 @@ export function BatchQrCode({
     return () => {
       active = false;
     };
-  }, [verifyHref, size]);
+  }, [targetUrl, isExternalUrlReady, code, size]);
 
   return (
-    <div className="inline-flex flex-col items-center gap-1 shrink-0">
+    <div className="inline-flex flex-col items-center gap-1.5 shrink-0">
       <div
         className="bg-white p-1.5 border border-[#DFDAD0] rounded-sm flex items-center justify-center"
         style={{ width: size + 12, height: size + 12 }}
@@ -66,12 +109,25 @@ export function BatchQrCode({
         )}
       </div>
       {showLink && (
-        <a
-          href={verifyHref}
-          className="font-mono text-[10px] text-[#153B2E] hover:underline whitespace-nowrap"
-        >
-          Open Verify URL →
-        </a>
+        <div className="flex flex-col items-center gap-0.5 text-center">
+          <a
+            href={verifyHref}
+            onClick={(e) => {
+              if (onVerifyCode) {
+                e.preventDefault();
+                onVerifyCode(code);
+              }
+            }}
+            className="font-mono text-[10px] font-medium text-[#153B2E] hover:underline whitespace-nowrap cursor-pointer"
+          >
+            {linkLabel}
+          </a>
+          <span className="text-[10px] text-[#5C645E] max-w-[155px] leading-tight">
+            {isExternalUrlReady
+              ? 'Scan QR to open product directly'
+              : 'Direct product QR · Verified without platform links'}
+          </span>
+        </div>
       )}
     </div>
   );

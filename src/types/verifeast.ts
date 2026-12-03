@@ -320,3 +320,117 @@ export interface BatchSafetyTrendResponse {
   methodologyNote: string;
 }
 
+export interface LiveReportChartMetric {
+  metric: string;
+  score: number;
+  benchmark: number;
+  detail: string;
+}
+
+export interface LiveReportNutriment {
+  label: string;
+  valuePer100g: number;
+  unit: string;
+}
+
+export interface LiveReportTelemetry {
+  reportId: string;
+  sourceType: 'openfoodfacts' | 'openfda' | 'nabl';
+  fetchedAt: string;
+  plainEnglishSummary: string;
+  whatItMeansForYou: string;
+  offRecord?: {
+    found: boolean;
+    barcode: string;
+    productName?: string;
+    brands?: string;
+    quantity?: string;
+    lastModifiedDate?: string;
+    completenessPct?: number;
+    novaGroup?: number;
+    nutriScore?: string;
+    ingredientsText?: string;
+    allergens?: string;
+    additivesTags?: string[];
+    rev?: number;
+    sourceUrl: string;
+    nutriments?: LiveReportNutriment[];
+  };
+  fdaRecord?: {
+    recallNumber: string;
+    recallingFirm: string;
+    classification: string;
+    status: string;
+    reportDate: string;
+    distributionPattern?: string;
+    reasonForRecall: string;
+    codeInfo?: string;
+    voluntaryMandated?: string;
+    sourceUrl: string;
+  };
+  chartBreakdown: LiveReportChartMetric[];
+}
+
+export interface ComplaintRecord {
+  complaintId: string;
+  complainantName: string;
+  email: string;
+  referenceCode?: string;
+  issueType: string;
+  description: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface PolicyAuthorityLink {
+  id: string;
+  lawOrAuthority: string;
+  citationOrRule: string;
+  effectiveDate: string;
+  helplineOrContact: string;
+  officialUrl: string;
+  whatItCovers: string;
+}
+
+export interface PolicyAuditCheck {
+  id: string;
+  category: string;
+  ruleCitation: string;
+  status: 'Verified Pass' | 'Pending Setup';
+  liveMeasuredEvidence: string;
+  proofEndpointOrSource: string;
+}
+
+export interface GrievanceDeskConfig {
+  officerName: string;
+  designation: string;
+  email: string;
+  officeAddress: string;
+  updatedAt: string;
+}
+
+export interface PolicyAuditResponse {
+  auditedAt: string;
+  databaseEngine: 'supabase' | 'sqlite';
+  liveCounts: {
+    verifiedSkus: number;
+    labReports: number;
+    failWall: number;
+    recalls: number;
+    externalRecalls: number;
+    complaints: number;
+    users: number;
+    orders: number;
+    pantryItems: number;
+    subscriptions: number;
+  };
+  pricingPolicy: {
+    freeDeliveryThresholdInr: number;
+    flatDeliveryFeeInr: number;
+    subscriptionControls: string[];
+  };
+  grievanceDesk: GrievanceDeskConfig | null;
+  darkPatternChecks: PolicyAuditCheck[];
+  statutoryProofs: PolicyAuthorityLink[];
+}
+

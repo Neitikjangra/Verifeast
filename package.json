@@ -9,10 +9,14 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "migrate:supabase": "tsx scripts/migrate-sqlite-to-supabase.ts",
+    "migrate:storage": "tsx scripts/migrate-storage.ts",
+    "verify:supabase": "tsx scripts/verify-migration.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
+    "@supabase/supabase-js": "^2.120.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/qrcode": "^1.5.6",
     "@vitejs/plugin-react": "^6.1.1",

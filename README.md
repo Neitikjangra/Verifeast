@@ -2,6 +2,12 @@
 
 India's neutral food safety referee — inspect kitchen staples against independent NABL laboratory reports, compare brands in the **Verifeast Index & Fail Wall**, track 5-report **Batch Safety Trends**, and shop batch-verified everyday staples with live barcode & recall checks.
 
+**Production Architecture:**
+- **Development:** Google AI Studio / Local Node 22+
+- **Source Control:** GitHub
+- **Production Hosting:** Vercel (Static Vite SPA + Stateless Serverless `/api/*` Functions)
+- **Production Database, Auth & Storage:** Supabase PostgreSQL + Supabase Auth + Supabase Storage
+
 ---
 
 ## Core Capabilities
@@ -9,30 +15,24 @@ India's neutral food safety referee — inspect kitchen staples against independ
 - **Pantry Passport (`PantryPassportSection`)**
   - Inspect packaged staples by EAN-13 barcode, product name, batch ID, or live camera label scan (via server-side Gemini Vision when `GEMINI_API_KEY` is configured).
   - Cross-checks products against verified NABL lab reports, live Open Food Facts v2 metadata, retail catalog registries, and openFDA recall feeds.
-  - Save inspected jars into your personal pantry ledger and claim automatic INR recall refunds if an active batch recall is issued.
+  - Uploads optional scan snapshots into the private `pantry-scans` Supabase Storage bucket and saves verified jars into your household pantry ledger with automatic INR recall refunds.
 
 - **Verifeast Index & Fail Wall (`VerifeastIndexSection`)**
-  - Transparent pass/fail registry of Indian retail staples showing tested parameters, measured readings vs. FSSAI legal limits, NABL lab certificate references, and verified safer alternatives.
-  - Live regulatory and recall monitoring with one-click dataset refresh (`POST /api/datasets/sync` and `POST /api/failwall/sync-live`).
-  - Built-in **Operator Console** for publishing new lab reports and issuing batch recalls (protected by `ADMIN_PASSCODE` / claimed operator credentials).
+  - Plain-English pass/fail registry of Indian retail staples showing tested parameters, measured readings vs. FSSAI legal limits, NABL lab certificate references, interactive Recharts category & risk-factor analytics, and verified safer alternatives.
+  - Live regulatory and recall monitoring (`POST /api/datasets/sync` and `POST /api/failwall/sync-live`), plus per-report live telemetry (`GET /api/reports/:reportId/live`) pulling Open Food Facts v2 nutrition/NOVA/ingredient data and openFDA enforcement records.
+  - Protected **Operator Console** for publishing new lab reports and issuing batch recalls using stateless HMAC-signed operator tokens.
 
-- **Batch-Verified Storefront (`StorefrontSection`, `ProductDetailModal`, `BatchSafetyTrendChart`)**
-  - Curated storefront of verified everyday staples (spices, cold-pressed oils, millets, unrefined sweeteners) with lot/shelf-life metadata, batch QR codes (`BatchQrCode`), and downloadable/inspectable lab dossiers (`LabReportModal`).
-  - Interactive **Batch Safety Trend** visualization powered by Recharts (`ComposedChart`) displaying purity scores and check pass rates across the latest 5 certified lab and registry audits for each SKU.
-  - One-time checkout and refill subscription cadences via `BagDrawer`, with optional live Razorpay HMAC verification.
+- **Batch-Verified Storefront (`StorefrontSection`, `ProductDetailModal`, `BatchSafetyTrendChart`, `LabReportModal`)**
+  - Curated storefront of verified everyday staples (spices, cold-pressed oils, millets, unrefined sweeteners) with real lot packing dates, direct-link batch QR codes (`BatchQrCode` resolving straight to `/?verify=...` on your production Vercel domain), and plain-English inspectable lab dossiers (`LabReportModal`) featuring live Recharts nutrition & score charts.
+  - Interactive **Batch Safety Trend** visualization powered by Recharts (`ComposedChart`) across the latest 5 certified lab and registry audits for each SKU.
+  - One-time checkout and 15/30/45-day refill subscriptions via `BagDrawer`, with server-side price calculation and optional live Razorpay HMAC verification.
 
-- **Private User Profile & Subscriptions (`ProfileSection`)**
-  - Dedicated authenticated account section with saved delivery address/pincode, recall email/SMS preferences, saved payment methods, order history, refund ledger, and active subscription controls (pause/resume/skip/cancel).
+- **Consumer Policies, Dark-Pattern Self-Audit & Complaints (`PoliciesModal`)**
+  - Complete footer **Policies** suite (`Terms of use`, `Privacy policy`, `Refund & cancellation`, `Grievance officer`, CCPA `Dark-pattern self-audit`, and `Raise a complaint`) backed by live statutory references, database row counts, and real-time self-audit checks (`GET /api/policies/audit`).
+  - Customer grievances submitted via `Raise a complaint` are persisted directly to Supabase (`GET /api/complaints` & `POST /api/complaints`) with trackable ticket IDs.
 
----
-
-## Tech Stack
-
-- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4 (`@tailwindcss/vite`), Recharts, Motion, Lucide React, `qrcode`
-- **Backend:** Node.js (22+), Express, `tsx`, server-side `@google/genai`
-- **Database & Persistence:**
-  - Local runtime cache via Node built-in `node:sqlite` (`data/verifeast.db`)
-  - Direct cloud persistence via **Supabase PostgreSQL** (`supabase/schema.sql` + `server/supabaseStore.ts`) with Row Level Security enabled across all tables
+- **Private Profile, Payments & Refills (`ProfileSection`)**
+  - Authenticated via **Supabase Auth** (`@supabase/supabase-js`) with household profile/pincode preferences, saved UPI/Card descriptors, order history, refund transaction ledger, and subscription controls.
 
 ---
 
@@ -40,117 +40,96 @@ India's neutral food safety referee — inspect kitchen staples against independ
 
 ```text
 .
-├── index.html                  # HTML entry & typography metadata
-├── metadata.json               # Application manifest & capabilities
-├── package.json                # Scripts & dependencies
-├── server.ts                   # Express server, API routes & Vite dev middleware
-├── vite.config.ts              # Vite + Tailwind v4 configuration
-├── .env.example                # Environment variable template
-├── supabase/
-│   └── schema.sql              # Complete PostgreSQL DDL & RLS policies (12 tables)
+├── api/
+│   └── index.ts                      # Stateless Vercel Serverless Function entrypoint (/api/*)
+├── scripts/
+│   ├── migrate-sqlite-to-supabase.ts # Batch migration from SQLite backup to Supabase PostgreSQL
+│   ├── migrate-storage.ts            # Uploads 18 assets to product-assets bucket & links SKU URLs
+│   └── verify-migration.ts           # Compares SQLite vs. Supabase row counts & Storage objects
 ├── server/
-│   ├── db.ts                   # SQLite schema, seed bootstrap & query helpers
-│   ├── liveDatasets.ts         # Live Open Food Facts, openFDA & catalog sync
-│   └── supabaseStore.ts        # Server-side Supabase PostgREST sync & hydration
-└── src/
-    ├── App.tsx                 # Main application shell & view routing
-    ├── main.tsx                # React mount point
-    ├── types/verifeast.ts      # Shared TypeScript interfaces
-    ├── data/verifeastData.ts   # Verified SKU metadata & studio imagery map
-    ├── assets/images/          # Studio product photography
-    └── components/
-        ├── BagDrawer.tsx
-        ├── BatchQrCode.tsx
-        ├── BatchSafetyTrendChart.tsx
-        ├── Header.tsx
-        ├── LabReportModal.tsx
-        ├── PantryPassportSection.tsx
-        ├── ProductDetailModal.tsx
-        ├── ProfileSection.tsx
-        ├── StorefrontSection.tsx
-        ├── VerdictText.tsx
-        └── VerifeastIndexSection.tsx
+│   ├── app.ts                        # Express app factory (used by both server.ts and api/index.ts)
+│   ├── db.ts                         # Local SQLite fallback & seed bootstrap
+│   ├── liveDatasets.ts               # Live Open Food Facts, openFDA & retail catalog sync
+│   ├── repository.ts                 # Supabase-first DB, Auth, Storage & stateless operator layer
+│   ├── supabaseClient.ts             # Server-side Supabase Admin & Auth clients (HTTPS/SSRF guarded)
+│   └── supabaseStore.ts              # Boot hydration & registry sync helpers
+├── supabase/
+│   ├── schema.sql                    # Combined idempotent 16-table DDL + RLS + Storage setup
+│   └── migrations/
+│       ├── 001_initial_verifeast_schema.sql
+│       ├── 002_rls_policies_and_storage.sql
+│       └── 003_complaints.sql
+├── src/
+│   ├── lib/supabaseClient.ts         # Browser-safe Supabase client (public anon key only)
+│   ├── components/                   # React UI components
+│   ├── data/verifeastData.ts         # Verified SKU metadata & asset fallbacks
+│   └── types/verifeast.ts            # Shared TypeScript interfaces
+├── server.ts                         # Local Node / AI Studio dev server entrypoint (port 3000)
+├── vercel.json                       # Vercel build, output & /api/* + SPA rewrites
+├── vite.config.ts                    # Vite + Tailwind v4 configuration
+└── .env.example                      # Environment variable reference
 ```
 
 ---
 
-## Getting Started
+## Supabase Setup & Data Migration
 
-### Prerequisites
+1. **Apply Database Schema, RLS Policies & Storage Buckets:**
+   Open your **Supabase Dashboard → SQL Editor** and run [`supabase/schema.sql`](supabase/schema.sql) (or apply `001_initial_verifeast_schema.sql`, `002_rls_policies_and_storage.sql`, and `003_complaints.sql` in order).
+   This provisions all **16** PostgreSQL tables (`verified_skus`, `lab_reports`, `fail_wall`, `recalls`, `users`, `payment_methods`, `pantry_items`, `orders`, `subscriptions`, `transactions`, `external_recalls`, `dataset_sync_meta`, `external_catalog`, `live_fssai_alerts`, `operator_config`, `complaints`), foreign keys, performance indexes, Row Level Security policies, and `product-assets` / `pantry-scans` storage buckets.
 
-- **Node.js 22+** (required for built-in `node:sqlite` and native `fetch`)
-- **npm** or **bun**
+2. **Configure Environment Variables (`.env`):**
+   ```bash
+   cp .env.example .env
+   ```
+   | Variable | Scope | Description |
+   | --- | --- | --- |
+   | `NEXT_PUBLIC_SUPABASE_URL` (or `VITE_SUPABASE_URL`) | Public / Client | Supabase project HTTPS URL (`https://<ref>.supabase.co`). |
+   | `NEXT_PUBLIC_SUPABASE_ANON_KEY` (or `VITE_SUPABASE_ANON_KEY`) | Public / Client | Supabase publishable anon key. |
+   | `NEXT_PUBLIC_APP_URL` (or `VITE_PUBLIC_APP_URL`) | Public / Client | Production Vercel domain (`https://verifeast.vercel.app`) encoded into scannable product QR codes. |
+   | `SUPABASE_URL` | Server-only | Supabase project HTTPS URL for server API routes. |
+   | `SUPABASE_SERVICE_ROLE_KEY` | **Server-only** | Supabase `service_role` secret key (never prefix with `VITE_` or `NEXT_PUBLIC_`). |
+   | `OPERATOR_TOKEN_SECRET` | **Server-only** | Secret used to HMAC-sign stateless operator tokens across Vercel serverless invocations. |
+   | `ADMIN_PASSCODE` | **Server-only** | Passcode for Operator Lab Report & Recall routes. |
+   | `GEMINI_API_KEY` | **Server-only** | Google Gemini API key for label OCR & live regulatory grounding. |
+   | `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | **Server-only** | Optional Razorpay keys for live INR checkout & HMAC signature verification. |
+   | `APP_URL` | Server-only | Deployed Vercel production URL (used for auth recovery & fallback QR redirects). |
 
-### 1. Install Dependencies
+3. **Run Data & Storage Migration Scripts:**
+   ```bash
+   npm run migrate:supabase   # Migrates all local SQLite records (including 7,786 external_catalog rows)
+   npm run migrate:storage    # Uploads product photography to Supabase Storage 'product-assets' bucket
+   npm run verify:supabase    # Audits exact SQLite vs. Supabase row counts and Storage objects
+   ```
+
+---
+
+## Deploying to Production (GitHub → Vercel)
+
+1. **Push to GitHub:**
+   ```bash
+   git init
+   git add .
+   git commit -m "Configure VeriFeast for Supabase, GitHub, and Vercel production"
+   git branch -M main
+   git remote add origin <YOUR_GITHUB_REPO_URL>
+   git push -u origin main
+   ```
+   > `.env`, `data/*.db*`, and `data/backups/` are excluded by `.gitignore` so secrets and local database snapshots are never pushed.
+
+2. **Import into Vercel:**
+   - Create a new Vercel project linked to your GitHub repository.
+   - Vercel automatically detects `vercel.json` (`npm run build` → `dist/`, `/api/*` → `api/index.ts`).
+   - Add environment variables separately for **Production** and **Preview** in **Vercel → Project Settings → Environment Variables** (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `OPERATOR_TOKEN_SECRET`, `ADMIN_PASSCODE`, `GEMINI_API_KEY`, and optional `RAZORPAY_*`).
+   - Verify `/api/health` returns `{"status":"ok","database":"supabase","runtime":"vercel-serverless"}` on the deployed URL.
+
+---
+
+## Local Development & Verification
 
 ```bash
 npm install
+npm run lint     # TypeScript check (tsc --noEmit)
+npm run build    # Production Vite SPA build into dist/
+npm run dev      # Express API + Vite dev server on http://localhost:3000
 ```
-
-### 2. Configure Environment Variables
-
-Copy `.env.example` to `.env` and fill in the keys you need:
-
-```bash
-cp .env.example .env
-```
-
-| Variable | Required | Description |
-| --- | --- | --- |
-| `GEMINI_API_KEY` | Optional (for AI label scan) | Server-side Gemini API key for OCR/label verification via `@google/genai`. |
-| `APP_URL` | Optional | Public URL where the app is hosted. |
-| `SUPABASE_URL` | Recommended for production | Your Supabase project HTTPS URL (e.g., `https://<project-ref>.supabase.co`). |
-| `SUPABASE_SERVICE_ROLE_KEY` | Recommended for production | Supabase `service_role` key used strictly on the server for database sync. |
-| `RAZORPAY_KEY_ID` | Optional | Razorpay Key ID for live INR checkout. |
-| `RAZORPAY_KEY_SECRET` | Optional | Razorpay Key Secret for server-side HMAC signature verification. |
-| `ADMIN_PASSCODE` | Optional | Passcode for Operator Lab Publisher & Recall Issuer routes. If omitted, can be claimed once on first launch. |
-
-### 3. Set Up Supabase PostgreSQL (Recommended for Production)
-
-1. Open your Supabase project's **SQL Editor** and execute [`supabase/schema.sql`](supabase/schema.sql). This creates all 12 tables with Row Level Security (`ENABLE ROW LEVEL SECURITY`) enabled:
-   - `verified_skus`, `lab_reports`, `fail_wall`, `recalls`
-   - `users`, `payment_methods`, `pantry_items`, `orders`, `subscriptions`, `transactions`
-   - `external_recalls`, `dataset_sync_meta`
-2. Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in your `.env` (or hosting provider secrets).
-3. On server boot, `hydrateFromSupabaseOnBoot` hydrates user/ledger state from Supabase into the local runtime cache and pushes registry/mutation updates directly back to Supabase.
-
-> **Note:** If `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are not configured, the app still runs cleanly against the local SQLite database (`data/verifeast.db`).
-
-### 4. Run Locally
-
-Start the development server (Express API + Vite middleware on **port 3000**):
-
-```bash
-npm run dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) in your browser.
-
-### 5. Build & Type-Check
-
-```bash
-npm run lint    # Runs tsc --noEmit
-npm run build   # Builds frontend bundle into dist/
-npm start       # Runs production server (node server.ts)
-```
-
----
-
-## API Overview
-
-| Group | Endpoints |
-| --- | --- |
-| **Catalog & Verification** | `GET /api/bootstrap`, `GET /api/verify/:code`, `GET /api/skus/:id/safety-trend`, `POST /api/datasets/sync` |
-| **Pantry Passport** | `GET /api/passport/catalog-search`, `POST /api/passport/inspect`, `POST /api/pantry`, `DELETE /api/pantry/:id` |
-| **Auth & Profile** | `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `PATCH /api/profile` |
-| **Payments, Orders & Refills** | `POST /api/payment-methods`, `PATCH /api/payment-methods/:id/default`, `DELETE /api/payment-methods/:id`, `POST /api/payments/create-order`, `POST /api/orders`, `PATCH /api/subscriptions/:id`, `POST /api/recalls/claim` |
-| **Fail Wall & Operator Console** | `POST /api/failwall/sync-live`, `GET /api/operator/status`, `POST /api/operator/claim`, `POST /api/operator/login`, `POST /api/operator/publish-report`, `POST /api/operator/issue-recall` |
-
----
-
-## Security Practices
-
-- All API keys and service secrets (`GEMINI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `RAZORPAY_KEY_SECRET`, `ADMIN_PASSCODE`) remain strictly server-side in environment variables and are never exposed to the client bundle.
-- `server/supabaseStore.ts` enforces strict `https://` validation and blocks private/loopback hosts before sending requests.
-- Protected user, pantry, order, recall-claim, and operator routes require valid bearer authentication and fail closed with HTTP `401`.
-- Never commit `.env` or local SQLite database files containing user data to version control.
