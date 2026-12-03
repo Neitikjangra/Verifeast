@@ -212,7 +212,9 @@ function geminiModelCandidates(): string[] {
 
 let lastGoodGeminiModel: string | null = null;
 const GEMINI_ATTEMPT_TIMEOUT_MS = 9_000;
-const GEMINI_TOTAL_BUDGET_MS = 25_000;
+const GEMINI_LAST_ATTEMPT_TIMEOUT_MS = 15_000;
+// Leaves ~8s of the 30s function limit for the database / Open Food Facts work around the AI call.
+const GEMINI_TOTAL_BUDGET_MS = 22_000;
 
 function isRetryableGeminiError(err: unknown): boolean {
   const e = err as { status?: number; code?: number; message?: string };
@@ -239,36 +241,51 @@ async function generateGeminiContent(request: GeminiRequest) {
   // Vercel caps the function at 30s (vercel.json), so a single overloaded model
   // must not consume the whole budget: each attempt gets a slice, and the chain
   // stops once the overall deadline is near.
+  // Overloaded models usually answer 503 within 1-2s, so when the whole chain is
+  // busy and time remains, wait briefly and give those models one more pass.
+  // Models that timed out are not retried (they would only burn the budget).
   const deadline = Date.now() + GEMINI_TOTAL_BUDGET_MS;
   let lastErr: unknown;
-  for (const [i, model] of candidates.entries()) {
-    const remaining = deadline - Date.now();
-    if (remaining < 2_000) break;
-    const isLast = i === candidates.length - 1;
-    const controller = new AbortController();
-    const timer = setTimeout(
-      () => controller.abort(),
-      isLast ? remaining : Math.min(GEMINI_ATTEMPT_TIMEOUT_MS, remaining)
-    );
-    try {
-      const response = await ai.models.generateContent({
-        ...request,
-        model,
-        config: { ...(request.config ?? {}), abortSignal: controller.signal },
-      });
-      lastGoodGeminiModel = model;
-      return response;
-    } catch (err) {
-      lastErr = controller.signal.aborted
-        ? new Error(`Gemini model "${model}" timed out.`)
-        : err;
-      if (!controller.signal.aborted && !isRetryableGeminiError(err)) break;
-      console.warn(
-        `Gemini model "${model}" unavailable (${String((lastErr as Error)?.message).slice(0, 120)}); trying next.`
-      );
-    } finally {
-      clearTimeout(timer);
+  let pending = candidates;
+  for (let round = 0; round < 2 && pending.length > 0; round++) {
+    if (round > 0) {
+      if (deadline - Date.now() < 6_000) break;
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
     }
+    const retryNextRound: string[] = [];
+    for (const [i, model] of pending.entries()) {
+      const remaining = deadline - Date.now();
+      if (remaining < 2_000) break;
+      const isLastInRound = i === pending.length - 1;
+      const controller = new AbortController();
+      const timer = setTimeout(
+        () => controller.abort(),
+        Math.min(isLastInRound ? GEMINI_LAST_ATTEMPT_TIMEOUT_MS : GEMINI_ATTEMPT_TIMEOUT_MS, remaining)
+      );
+      try {
+        const response = await ai.models.generateContent({
+          ...request,
+          model,
+          config: { ...(request.config ?? {}), abortSignal: controller.signal },
+        });
+        lastGoodGeminiModel = model;
+        return response;
+      } catch (err) {
+        const timedOut = controller.signal.aborted;
+        lastErr = timedOut ? new Error(`Gemini model "${model}" timed out.`) : err;
+        if (!timedOut && !isRetryableGeminiError(err)) {
+          console.error('Gemini request failed:', String((err as Error)?.message ?? err).slice(0, 300));
+          throw err instanceof Error ? err : new Error('Gemini request failed.');
+        }
+        if (!timedOut) retryNextRound.push(model);
+        console.warn(
+          `Gemini model "${model}" unavailable (${String((lastErr as Error)?.message).slice(0, 120)}); trying next.`
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    pending = retryNextRound;
   }
   console.error('Gemini request failed:', String((lastErr as Error)?.message ?? lastErr).slice(0, 300));
   throw lastErr instanceof Error ? lastErr : new Error('Gemini request failed.');
