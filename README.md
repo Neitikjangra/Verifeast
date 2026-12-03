@@ -2,12 +2,7 @@
 
 India's neutral food safety referee — inspect kitchen staples against independent lab reports, compare brands in the **Verifeast Index & Fail Wall**, follow live **Batch Safety Trends**, and shop batch-verified everyday staples with live barcode and recall checks.
 
-| | |
-| --- | --- |
-| **Live app** | https://verifeast.vercel.app |
-| **Health check** | https://verifeast.vercel.app/api/health |
-| **Source** | https://github.com/Neitikjangra/Verifeast |
-| **Database** | Supabase PostgreSQL (16 tables, RLS on every table, Realtime enabled) |
+
 
 **Stack:** React 19 · Vite 8 · Tailwind CSS v4 · Recharts · Express 4 API (one Vercel serverless function) · Supabase (Postgres, Auth, Storage, Realtime) · Google Gemini · Razorpay.
 
