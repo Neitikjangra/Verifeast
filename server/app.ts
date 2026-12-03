@@ -170,7 +170,9 @@ async function fetchOffTrendMetadata(barcode: string) {
 
 // GEMINI_KEY is accepted as an alias so either variable name works in Vercel.
 function readGeminiApiKey(): string | undefined {
-  return (process.env.GEMINI_API_KEY || process.env.GEMINI_KEY)?.trim() || undefined;
+  const raw = (process.env.GEMINI_API_KEY || process.env.GEMINI_KEY)?.trim();
+  // Tolerate a value pasted with its surrounding quotes, e.g. "AIza…".
+  return raw?.replace(/^['"]+|['"]+$/g, '').trim() || undefined;
 }
 
 function getGeminiClient(): GoogleGenAI {
@@ -270,6 +272,24 @@ async function generateGeminiContent(request: GeminiRequest) {
   }
   console.error('Gemini request failed:', String((lastErr as Error)?.message ?? lastErr).slice(0, 300));
   throw lastErr instanceof Error ? lastErr : new Error('Gemini request failed.');
+}
+
+/** Map Gemini/SDK failures to a short, non-technical message for visitors (details stay in logs). */
+function publicAiError(error: unknown, fallback: string): { status: number; message: string } {
+  const msg = String((error as Error)?.message ?? error ?? '');
+  if (/GEMINI_API_KEY is not configured/.test(msg)) {
+    return { status: 503, message: 'AI features are not configured on this server yet.' };
+  }
+  if (/API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(msg)) {
+    return { status: 503, message: 'AI service is misconfigured (invalid API key). Please try again later.' };
+  }
+  if (/RESOURCE_EXHAUSTED|"code":\s*429|quota/i.test(msg)) {
+    return { status: 503, message: 'AI service quota is used up for now. Please try again later.' };
+  }
+  if (/UNAVAILABLE|"code":\s*503|timed out|high demand/i.test(msg)) {
+    return { status: 503, message: 'AI service is busy right now. Please try again in a minute.' };
+  }
+  return { status: 500, message: fallback };
 }
 
 function getRazorpayCredentials(): { keyId: string; keySecret: string } | null {
@@ -2484,11 +2504,8 @@ export async function createVerifeastApp(options?: {
       res.json(provisional);
     } catch (error) {
       console.error('Passport inspect error:', error);
-      const message =
-        error instanceof Error ? error.message : 'Could not inspect product.';
-      res.status(message.includes('GEMINI_API_KEY') ? 503 : 500).json({
-        error: message,
-      });
+      const { status, message } = publicAiError(error, 'Could not inspect product.');
+      res.status(status).json({ error: message });
     }
   });
 
@@ -2562,13 +2579,8 @@ export async function createVerifeastApp(options?: {
       res.json({ liveAlerts: await repoListLiveFssaiAlerts() });
     } catch (error) {
       console.error('Live FSSAI sync error:', error);
-      const message =
-        error instanceof Error
-          ? error.message
-          : 'Unable to fetch live FSSAI safety notices.';
-      res.status(message.includes('GEMINI_API_KEY') ? 503 : 500).json({
-        error: message,
-      });
+      const { status, message } = publicAiError(error, 'Unable to fetch live FSSAI safety notices.');
+      res.status(status).json({ error: message });
     }
   });
 
